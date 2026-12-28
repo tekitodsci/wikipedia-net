@@ -124,6 +124,8 @@ aside section{padding:16px 18px;border-bottom:1px solid var(--line)}
 #art .sum{font-size:14px;margin:8px 0}
 #art .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;font-size:13px;margin:10px 0;clear:both}
 #art .facts b{display:block;font-size:18px;font-family:"Zen Kaku Gothic New",sans-serif}
+#art .facts small{display:block;font-size:11.5px;color:var(--sub);line-height:1.3}
+#art .facts .of{font-size:13px;font-weight:500;color:var(--sub);margin-left:2px}
 .btns{display:flex;flex-wrap:wrap;gap:8px}
 .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:8px 8px 0;border-bottom:1px solid var(--line)}
 .tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 2px;font-size:13.5px;line-height:1.25;word-break:keep-all;overflow-wrap:anywhere;font-weight:700;color:var(--sub)}
@@ -406,7 +408,7 @@ async function renderArt(){
   const url=`https://${S.lang}.wikipedia.org/wiki/${encodeURIComponent(t.replace(/ /g,'_'))}`;
   const role=d.bcRank<=3&&d.prRank>3?'異なる話題をつなぐ「橋渡し役」です。':d.prRank<=3?'この網の「中心」にある記事です。':d.deg<=1?'網の端にある記事です。広げると新しい方向へ伸びます。':'';
   box.innerHTML=`<div id="th"></div><h2>${esc(t)}</h2><p class="sum" id="sum">要約を読んでいます…</p><p class="src">出典：<a href="${url}" target="_blank" rel="noopener">Wikipedia「${esc(t)}」</a>（CC BY-SA 4.0）</p>
-    <div class="facts"><div>中心性<b>${d.prRank}位</b><span style="color:var(--sub)">${n}件中・よく参照される度合い</span></div><div>橋渡し度<b>${d.bcRank}位</b><span style="color:var(--sub)">${n}件中・話題どうしをつなぐ度合い</span></div><div>つながり<b>${d.deg}件</b></div><div>まとまり<b><span class="dot" style="background:${color(d.com)}"></span>${esc(grpName)}</b></div></div>
+    <div class="facts"><div>中心性<small>よく参照される度合い</small><b>${d.prRank}位<span class="of">／${n}件中</span></b></div><div>橋渡し度<small>話題どうしをつなぐ度合い</small><b>${d.bcRank}位<span class="of">／${n}件中</span></b></div><div>つながり<b>${d.deg}件</b></div><div>まとまり<b><span class="dot" style="background:${color(d.com)}"></span>${esc(grpName)}</b></div></div>
     ${role?`<p class="sum"><b>${role}</b></p>`:''}
     <div class="btns"><button class="main" data-act="exp">${d.expanded?'関連記事をもっと出す':'関連記事を出す'}</button><a class="btnlink" href="${url}" target="_blank" rel="noopener">Wikipediaで読む</a><button data-act="rm">この丸を図から消す</button></div><p class="src" style="margin-top:8px">「関連記事をもっと出す」は、まだ図にない関連記事を${+$('k').value}件ほど足します。「図から消す」はこの図の中だけの操作で、Wikipediaには影響しません。</p>`;
   box.querySelector('[data-act=exp]').onclick=()=>expand(t);
