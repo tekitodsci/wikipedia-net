@@ -85,11 +85,14 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:calc(100vh - 
 #lgBtn{pointer-events:auto;margin:0 0 8px 10px;min-height:34px;padding:4px 12px;border-radius:999px;font-size:13px;font-weight:700;background:var(--panel);box-shadow:0 2px 8px rgb(0 0 0/.12);display:flex;gap:6px;align-items:center}
 #lgBtn::after{content:"";width:7px;height:7px;border-left:2px solid currentColor;border-top:2px solid currentColor;transform:translateY(2px) rotate(45deg);transition:transform .2s}
 #legend.open #lgBtn::after{transform:translateY(-2px) rotate(225deg)}
-#lgBody{pointer-events:auto;align-self:stretch;display:flex;align-items:center;gap:6px 14px;padding:0 12px;font-size:12px;color:var(--sub);background:color-mix(in srgb,var(--bg) 94%,transparent);border-top:1px solid var(--line);overflow-x:auto;white-space:nowrap;max-height:0;opacity:0;transform:translateY(12px);transition:max-height .25s ease,opacity .2s ease,transform .25s cubic-bezier(.3,1.5,.6,1),padding .25s}
-#legend.open #lgBody{max-height:90px;opacity:1;transform:none;padding:8px 12px}
-#legend .it{display:flex;align-items:center;gap:6px;flex:none}#legend svg{flex:none}
-#legend .chips{display:flex;gap:4px;flex:none}
-#legend .chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:2px 8px;min-height:30px;font-size:12px;flex:none}
+#lgBody{pointer-events:auto;order:-1;margin:0 0 8px 10px;width:min(340px,calc(100% - 20px));display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:0 14px;font-size:12.5px;line-height:1.45;color:var(--sub);background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 20px rgb(0 0 0/.14);overflow-y:auto;max-height:0;opacity:0;transform:translateY(14px) scale(.98);transform-origin:bottom left;transition:max-height .25s ease,opacity .2s ease,transform .25s cubic-bezier(.3,1.5,.6,1),padding .25s}
+#legend.open #lgBody{max-height:min(60vh,460px);opacity:1;transform:none;padding:12px 14px}
+#lgBody .it{white-space:normal}
+#lgBody .chips{display:flex;flex-wrap:wrap;gap:5px}
+#lgBody .sec{display:flex;flex-direction:column;gap:6px;width:100%}
+#legend .it{display:flex;align-items:center;gap:8px}#legend svg{flex:none}
+#legend .chips{display:flex;flex-wrap:wrap;gap:5px}
+#legend .chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:2px 8px;min-height:30px;font-size:12px;flex:none}
 #legend .chip[aria-pressed=true]{border-color:var(--ink);font-weight:800}
 .key{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 12px;margin:0 0 12px;font-size:13px}
 .key h3{font-size:14px;margin:0 0 4px}
@@ -315,8 +318,8 @@ function applyMode(){
 function renderLegend(){
   const L=$('legend'),B=$('lgBody');if(!S.nodes.size){L.hidden=true;return}
   const groups=[];for(let c=0;c<Math.min(S.ncom,8);c++)groups.push([c,groupName(c).replace(/のまわり$/,'')]);
-  B.innerHTML=`<span class="it"><b style="color:var(--ink)">色</b>＝話題のまとまり（押すとその島だけ表示）</span>
-    <span class="chips">${groups.map(([c,nm])=>`<button type="button" class="chip" data-com="${c}" aria-pressed="${S.focusCom===c}"><span class="dot" style="background:${color(c)}"></span>${esc(short(nm))}</button>`).join('')}</span>
+  B.innerHTML=`<div class="sec"><span class="it"><b style="color:var(--ink)">色</b>＝話題のまとまり（押すとその島だけ表示）</span>
+    <span class="chips">${groups.map(([c,nm])=>`<button type="button" class="chip" data-com="${c}" aria-pressed="${S.focusCom===c}"><span class="dot" style="background:${color(c)}"></span>${esc(short(nm))}</button>`).join('')}</span></div>
     <span class="it"><svg width="34" height="14"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--edge)" stroke-width="2.2"/><line x1="1" y1="11" x2="33" y2="11" stroke="var(--edge)" stroke-width="1" stroke-opacity=".6"/></svg>太線＝相互リンク／細線＝片方向</span>
     <span class="it"><svg width="18" height="18"><circle cx="9" cy="9" r="6" fill="var(--sub)" stroke="var(--ink)" stroke-width="2.2"/></svg>濃い縁＝広げた記事</span>`;
   L.hidden=false;
