@@ -43,12 +43,12 @@ header h1 small{display:block;font-size:13px;font-weight:500;color:var(--sub);ma
   </form>
   <div class="ctl">
     <label>言語 <select id="lang"><option value="ja">日本語</option><option value="en">English</option></select></label>
-    <label>一度に広げる数 <input type="range" id="k" min="8" max="40" value="18"><b id="kv">18</b></label>
+    <label>一度に広げる数 <input type="range" id="k" min="8" max="40" value="14"><b id="kv">14</b></label>
     <label><input type="checkbox" id="noDates" checked> 年・日付の記事を除く</label>
     <button id="resetBtn" type="button">新しく始める</button>
   </div>
 </header>
-<div id="status">はじめの記事を入れて「ここから広げる」を押してください。ノードをダブルクリックすると、その記事からさらに広がります。</div>
+<div id="status">はじめの記事を入れて「ここから広げる」を押してください。ノードをクリックすると、その記事から網が広がります。</div>
 
 <style>
 main{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:calc(100vh - 118px);min-height:520px}
@@ -62,8 +62,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:calc(100vh - 
 #graph .node.expanded circle{stroke:var(--ink);stroke-width:2.2}
 #graph .node.sel circle{stroke:var(--acc);stroke-width:4}
 #graph .node.dim{opacity:.18}
-#graph .node text{font-size:12px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none;display:none}
-#graph .node.lbl text,#graph .node:hover text{display:block}
+#graph .node text{font-size:13px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none;display:none}
+#graph .node.show text,#graph .node:hover text{display:block}
+#graph .node:hover{isolation:isolate}#graph .node:hover text{font-weight:700}
 #graph .node.big text{font-size:14px;font-weight:700}
 #legend{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--sub);background:color-mix(in srgb,var(--bg) 85%,transparent);padding:6px 10px;border-radius:8px;max-width:calc(100% - 24px)}
 #empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--sub);padding:24px}
@@ -203,7 +204,7 @@ async function expand(t){
     const ex2=existing.filter(x=>x!==t);
     const inb=await linksBetween(ex2,picked,'すでにある記事とのつながりを確かめています');
     for(const[a,b]of inb)addLink(a,b);
-    status(`「${t}」から${picked.length}件を広げました（相互リンク${mutual.length}件・リンク先${out.length}件から選択）。ノードをダブルクリックすると、さらに広がります。`);
+    status(`「${t}」から${picked.length}件を広げました（相互リンク${mutual.length}件・リンク先${out.length}件から選択）。ほかのノードをクリックすると、そこから広がります。`);
   }catch(e){status('読み込みに失敗しました：'+e.message+'。少し待ってもう一度試してください。',true)}
   finally{S.busy=false;setBusy(false);update();save()}
 }
@@ -248,7 +249,7 @@ function shortest(a,b){
 
 /* ---------- 描画 ---------- */
 const svg=d3.select('#graph'),root=svg.append('g'),gL=root.append('g'),gN=root.append('g');
-const zoom=d3.zoom().scaleExtent([.15,5]).on('zoom',e=>root.attr('transform',e.transform));svg.call(zoom).on('dblclick.zoom',null);
+const zoom=d3.zoom().scaleExtent([.15,5]).on('zoom',e=>{root.attr('transform',e.transform);queueLabels()});svg.call(zoom).on('dblclick.zoom',null);
 const sim=d3.forceSimulation().force('link',d3.forceLink().id(d=>d.id).distance(l=>l.mutual?55:85).strength(l=>l.mutual?.5:.2))
   .force('charge',d3.forceManyBody().strength(-220)).force('collide',d3.forceCollide(d=>rad(d)+3)).force('x',d3.forceX().strength(.04)).force('y',d3.forceY().strength(.04));
 const rad=d=>5+Math.sqrt((d.pr||0)*S.nodes.size)*6;
@@ -259,13 +260,13 @@ function update(){
   const nodes=[...S.nodes.values()],links=[...S.edges.values()].map(e=>({source:e.s,target:e.t,mutual:e.f&&e.r,key:ekey(e.s,e.t)}));
   const lblCut=Math.min(16,Math.ceil(nodes.length*.25));
   linkSel=gL.selectAll('line').data(links,d=>d.key).join('line').attr('class',d=>'link'+(d.mutual?' mutual':''));
-  nodeSel=gN.selectAll('g.node').data(nodes,d=>d.id).join(en=>{const g=en.append('g').attr('class','node');g.append('circle');g.append('text').attr('dy','-0.9em').attr('text-anchor','middle');
-      g.on('click',(e,d)=>{e.stopPropagation();select(d.id)}).on('dblclick',(e,d)=>{e.stopPropagation();expand(d.id)})
+  nodeSel=gN.selectAll('g.node').data(nodes,d=>d.id).join(en=>{const g=en.append('g').attr('class','node');g.append('circle');g.append('title');g.append('text');
+      g.on('click',(e,d)=>{e.stopPropagation();select(d.id);if(!d.expanded&&!S.busy)expand(d.id)})
        .call(d3.drag().on('start',(e,d)=>{if(!e.active)sim.alphaTarget(.2).restart();d.fx=d.x;d.fy=d.y}).on('drag',(e,d)=>{d.fx=e.x;d.fy=e.y}).on('end',(e,d)=>{if(!e.active)sim.alphaTarget(0);d.fx=null;d.fy=null}));return g});
   nodeSel.select('circle').attr('r',rad).attr('fill',d=>color(d.com));
-  nodeSel.select('text').text(d=>d.id);
-  nodeSel.classed('expanded',d=>d.expanded).classed('lbl',d=>d.prRank<=lblCut||d.id===S.sel).classed('big',d=>d.prRank<=3);
-  sim.nodes(nodes).on('tick',()=>{linkSel.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);nodeSel.attr('transform',d=>`translate(${d.x},${d.y})`)});
+  nodeSel.select('title').text(d=>d.id);
+  nodeSel.classed('expanded',d=>d.expanded).classed('big',d=>d.prRank<=3);
+  sim.nodes(nodes).on('tick',()=>{linkSel.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);nodeSel.attr('transform',d=>`translate(${d.x},${d.y})`);if(++tickN%6===0)queueLabels()}).on('end',queueLabels);
   sim.force('link').links(links);sim.alpha(.6).restart();
   highlight();renderTabs();renderPanel();if(S.sel)renderArt();
 }
@@ -273,9 +274,37 @@ svg.on('click',()=>{S.sel=null;S.path=null;highlight();renderArt()});
 function highlight(){
   const pathSet=S.path?new Set(S.path):null,pathEdges=S.path?new Set(S.path.slice(1).map((t,i)=>ekey(S.path[i],t))):null;
   const nb=S.sel?new Set([S.sel,...(S.adj?.get(S.sel)||[])]):null;
-  nodeSel.classed('sel',d=>d.id===S.sel).classed('dim',d=>pathSet?!pathSet.has(d.id):nb?!nb.has(d.id):false).classed('lbl',d=>(pathSet&&pathSet.has(d.id))||(nb&&nb.has(d.id)&&S.nodes.size<60)||d.prRank<=Math.min(16,Math.ceil(S.nodes.size*.25))||d.id===S.sel);
+  nodeSel.classed('sel',d=>d.id===S.sel).classed('dim',d=>pathSet?!pathSet.has(d.id):nb?!nb.has(d.id):false);
   linkSel.classed('hl',d=>pathEdges?pathEdges.has(d.key):S.sel?(d.source.id===S.sel||d.target.id===S.sel):false)
     .classed('dim',d=>pathEdges?!pathEdges.has(d.key):S.sel?!(d.source.id===S.sel||d.target.id===S.sel):false);
+  queueLabels();
+}
+/* 文字の重なりを避けて、優先度の高い順にラベルを置く */
+let tickN=0,lblQueued=false;
+function queueLabels(){if(lblQueued)return;lblQueued=true;requestAnimationFrame(()=>{lblQueued=false;placeLabels()})}
+const textW=(t,fs)=>{let w=0;for(const ch of t)w+=ch.charCodeAt(0)<256?.58:1;return Math.min(w,16)*fs};
+const short=t=>{let w=0,o='';for(const ch of t){w+=ch.charCodeAt(0)<256?.58:1;if(w>15)return o+'…';o+=ch}return o};
+function placeLabels(){
+  if(!nodeSel.size())return;
+  const k=d3.zoomTransform(svg.node()).k,pathSet=S.path?new Set(S.path):null,nb=S.sel?new Set(S.adj?.get(S.sel)||[]):null;
+  const pri=d=>d.id===S.sel?0:pathSet?.has(d.id)?1:nb?.has(d.id)?2+d.prRank/1e4:3+d.prRank;
+  const ns=nodeSel.data().filter(d=>d.x!=null&&(!pathSet||pathSet.has(d.id))&&(!nb||nb.has(d.id)||d.id===S.sel)).sort((a,b)=>pri(a)-pri(b)).slice(0,60);
+  const boxes=[],show=new Set(),pos=new Map();
+  // ノードの円も「障害物」として扱う
+  for(const d of nodeSel.data())if(d.x!=null){const r=rad(d)*k;boxes.push([d.x*k-r,d.y*k-r,d.x*k+r,d.y*k+r])}
+  const hit=b=>boxes.some(o=>b[0]<o[2]&&b[2]>o[0]&&b[1]<o[3]&&b[3]>o[1]);
+  for(const d of ns){
+    const fs=d.id===S.sel||d.prRank<=3?15:13,w=textW(d.id,fs),h=fs*1.15,cx=d.x*k,cy=d.y*k,r=rad(d)*k+2;
+    const tries=[[cx-w/2,cy-r-h,'up'],[cx-w/2,cy+r,'down'],[cx+r,cy-h/2,'right'],[cx-r-w,cy-h/2,'left']];
+    for(const[x,y,where]of tries){const b=[x,y,x+w,y+h];if(!hit(b)){boxes.push(b);show.add(d.id);pos.set(d.id,[where,fs]);break}}
+  }
+  nodeSel.classed('show',d=>show.has(d.id)).each(function(d){
+    const t=this.lastChild,[where,fs]=pos.get(d.id)||['up',13],r=rad(d)+2/k;
+    t.textContent=d.id===S.sel?d.id:short(d.id);
+    t.setAttribute('font-size',fs/k);t.style.fontSize=(fs/k)+'px';t.style.strokeWidth=(3.5/k)+'px';
+    const a={up:['middle',0,-r-fs*.3/k],down:['middle',0,r+fs*.95/k],right:['start',r,fs*.35/k],left:['end',-r,fs*.35/k]}[where];
+    t.setAttribute('text-anchor',a[0]);t.setAttribute('x',a[1]);t.setAttribute('y',a[2]);t.removeAttribute('dy');
+  });
 }
 function centerOn(t){const d=S.nodes.get(t);if(!d||d.x==null)return;const r=svg.node().getBoundingClientRect();svg.transition().duration(500).call(zoom.translateTo,d.x,d.y,[r.width/2,r.height/2])}
 
