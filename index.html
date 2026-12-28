@@ -198,7 +198,7 @@ async function summary(t){
 const ID_JA=['ISBN','国際標準図書番号','デジタルオブジェクト識別子','バーチャル国際典拠ファイル','米国議会図書館管理番号','国立国会図書館','典拠管理','ウィキデータ','国際標準逐次刊行物番号','PubMed','OCLC','ISNI','CiNii','国際標準名称識別子','統合規範ファイル','フランス国立図書館','ウィキメディア・コモンズ','ウィキソース','ウィキブックス'];
 const ID_EN=['Wikidata','Wikimedia Commons','Digital object identifier'];
 function keep(t){
-  if(S.lang==='ja'){if(ID_JA.includes(t))return false;if($('noDates').checked&&(/^(紀元前)?\d{1,4}年(代)?$/.test(t)||/^\d{1,2}月\d{1,2}日$/.test(t)||/^\d+世紀$/.test(t)||/^\d{1,2}月$/.test(t)))return false}
+  if(S.lang==='ja'){if(ID_JA.includes(t)||/[(（]識別子[)）]$/.test(t)||/^(ISBN|ISSN|DOI|OCLC|PMID|PMC|ISNI|VIAF|NCID|LCCN|JSTOR|NDL|CiNii|arXiv|Bibcode|S2CID)([ _(（]|$)/i.test(t))return false;if($('noDates').checked&&(/^(紀元前)?\d{1,4}年(代)?$/.test(t)||/^\d{1,2}月\d{1,2}日$/.test(t)||/^\d+世紀$/.test(t)||/^\d{1,2}月$/.test(t)))return false}
   else{if(ID_EN.includes(t)||/ \(identifier\)$/.test(t))return false;if($('noDates').checked&&(/^(AD )?\d{1,4}( BC)?$/.test(t)||/^\d{1,4}s( BC)?$/.test(t)||/^(January|February|March|April|May|June|July|August|September|October|November|December)( \d{1,2})?$/.test(t)||/^\d{1,2}(st|nd|rd|th) century/.test(t)))return false}
   return true;
 }
