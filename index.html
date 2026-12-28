@@ -22,7 +22,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Hiragino Sans
 h1,h2,h3{font-family:"Zen Kaku Gothic New","Hiragino Sans",sans-serif;margin:0;line-height:1.15}
 button,input,select{font:inherit;color:inherit}
 button{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
-button:hover{border-color:var(--acc)}button.main{background:var(--acc);color:light-dark(#fff,#0f1115);border-color:var(--acc);font-weight:700}
+button:hover{border-color:var(--acc)}a.btnlink{display:inline-flex;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:40px}a.btnlink:hover{border-color:var(--acc)}
+button.main{background:var(--acc);color:light-dark(#fff,#0f1115);border-color:var(--acc);font-weight:700}
 button:disabled{opacity:.5;cursor:wait}
 input[type=text],select{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px;font-size:16px}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -74,7 +75,12 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:calc(100vh - 
 #graph .node circle{stroke:var(--bg);stroke-width:1.5;cursor:pointer}
 #graph .node.expanded circle{stroke:var(--ink);stroke-width:2.2}
 #graph .node.sel circle{stroke:var(--acc);stroke-width:4}
+#graph .node.loading circle{stroke:var(--acc);stroke-width:4;animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{stroke-width:10;stroke-opacity:.35}}
+body.busy #graph .node{cursor:progress}
 #graph .node.dim{opacity:.16}#graph .node.dim.key{opacity:.5}
+#toArt{position:absolute;right:10px;bottom:10px;max-width:calc(100% - 140px);background:var(--acc);color:light-dark(#fff,#0f1115);border:0;border-radius:999px;font-weight:700;font-size:13px;padding:6px 14px;box-shadow:0 2px 8px rgb(0 0 0/.18);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(min-width:901px){#toArt{display:none}}
 #graph .node text{font-size:13px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none;display:none}
 #graph .node.show text,#graph .node:hover text{display:block}
 #graph .node:hover{isolation:isolate}#graph .node:hover text{font-weight:700}
@@ -103,6 +109,7 @@ aside{overflow:auto;background:var(--panel)}
 <main>
   <div id="graphWrap">
     <svg id="graph" aria-label="記事のネットワーク図"></svg>
+    <button type="button" id="toArt" hidden></button>
     <div id="legend" hidden><button type="button" id="lgBtn" aria-expanded="false" aria-controls="lgBody">図の見方</button><div id="lgBody"></div></div>
     <div id="empty"><div><h2>記事をひとつ選んで、網を広げる</h2>
       <p class="intro">Wikipediaの記事のリンクをたどり、話題のつながりを網として描きます。<br>どの記事が中心で、どの記事が別々の話題をつないでいるかが見えてきます。</p>
@@ -138,7 +145,7 @@ aside section{padding:16px 18px;border-bottom:1px solid var(--line)}
 .steps li{padding:3px 0}
 </style>
   <aside>
-    <section id="art"><p style="color:var(--sub);margin:0">ノードをクリックすると、その記事の要約と、網の中での位置づけがここに出ます。</p></section>
+    <section id="art"><p style="color:var(--sub);margin:0">丸を押すと、その記事の要約と、網の中での位置づけがここに出ます。</p></section>
     <div class="tabs" role="tablist" id="tabs"></div>
     <div id="panel"></div>
   </aside>
@@ -219,7 +226,7 @@ function addLink(a,b){ // a→b の一方向リンク
 function removeNode(t){S.nodes.delete(t);for(const[k,e]of S.edges)if(e.s===t||e.t===t)S.edges.delete(k);if(S.sel===t)S.sel=null;S.path=null}
 
 async function expand(t){
-  if(S.busy)return;S.busy=true;setBusy(true);
+  if(S.busy)return;S.busy=true;setBusy(true);nodeSel.classed('loading',d=>d.id===t);
   try{
     const K=+$('k').value;
     status(`「${t}」のリンク先を読んでいます`);
@@ -242,12 +249,13 @@ async function expand(t){
     const ex2=existing.filter(x=>x!==t);
     const inb=await linksBetween(ex2,picked,'すでにある記事とのつながりを確かめています');
     for(const[a,b]of inb)addLink(a,b);
+    const big=S.nodes.size>150?` 網が${S.nodes.size}件になりました。大きくなると重く読みにくくなるので、不要な丸は「網から外す」か、「新しく始める」がおすすめです。`:'';
     track('expand_network',{article:t,wiki_lang:S.lang,added_count:picked.length,network_size:S.nodes.size});
-    status(`「${t}」から${picked.length}件を広げました（相互リンク${mutual.length}件・リンク先${out.length}件から選択）。ほかのノードをクリックすると、そこから広がります。`);
+    status(`「${t}」から${picked.length}件を広げました（相互リンク${mutual.length}件・リンク先${out.length}件から選択）。ほかの丸を押すと、そこから広がります。${big}`);
   }catch(e){status('読み込みに失敗しました：'+e.message+'。少し待ってもう一度試してください。',true)}
   finally{S.busy=false;setBusy(false);S.needFit=true;update();save()}
 }
-function setBusy(b){for(const id of['startBtn','resetBtn'])$(id).disabled=b;document.querySelectorAll('[data-act]').forEach(x=>x.disabled=b)}
+function setBusy(b){document.body.classList.toggle('busy',b);if(!b)nodeSel.classed('loading',false);for(const id of['startBtn','resetBtn'])$(id).disabled=b;document.querySelectorAll('[data-act]').forEach(x=>x.disabled=b)}
 
 /* ---------- ネットワークの指標 ---------- */
 function analyze(){
@@ -332,7 +340,7 @@ function update(){
   const lblCut=Math.min(16,Math.ceil(nodes.length*.25));
   linkSel=gL.selectAll('line').data(links,d=>d.key).join('line').attr('class',d=>'link'+(d.mutual?' mutual':''));
   nodeSel=gN.selectAll('g.node').data(nodes,d=>d.id).join(en=>{const g=en.append('g').attr('class','node');g.append('circle');g.append('title');g.append('text');
-      g.on('click',(e,d)=>{e.stopPropagation();select(d.id);if(!d.expanded&&!S.busy)expand(d.id)})
+      g.on('click',(e,d)=>{e.stopPropagation();select(d.id);if(!d.expanded){if(S.busy)status('いまほかの記事を読み込んでいます。終わってから、もう一度押してください。');else expand(d.id)}})
        .call(d3.drag().on('start',(e,d)=>{if(!e.active)sim.alphaTarget(.2).restart();d.fx=d.x;d.fy=d.y}).on('drag',(e,d)=>{d.fx=e.x;d.fy=e.y}).on('end',(e,d)=>{if(!e.active)sim.alphaTarget(0);d.fx=null;d.fy=null}));return g});
   nodeSel.select('circle').attr('r',rad).attr('fill',d=>color(d.com));
   linkSel.classed('cross',d=>false);
@@ -342,7 +350,7 @@ function update(){
   if(S.focusCom!=null&&S.focusCom>=S.ncom)S.focusCom=null;
   applyMode();renderTabs();renderPanel();if(S.sel)renderArt();
 }
-svg.on('click',()=>{const had=S.focusCom!=null;S.sel=null;S.path=null;S.focusCom=null;highlight();renderArt();if(had)renderPanel()});
+svg.on('click',()=>{$('toArt').hidden=true;const had=S.focusCom!=null;S.sel=null;S.path=null;S.focusCom=null;highlight();renderArt();if(had)renderPanel()});
 function highlight(){
   const pathSet=S.path?new Set(S.path):null,pathEdges=S.path?new Set(S.path.slice(1).map((t,i)=>ekey(S.path[i],t))):null;
   const nb=S.sel?new Set([S.sel,...(S.adj?.get(S.sel)||[])]):null,fc=!pathSet&&!nb?S.focusCom:null;
@@ -368,7 +376,7 @@ function placeLabels(){
   const hit=b=>boxes.some(o=>b[0]<o[2]&&b[2]>o[0]&&b[1]<o[3]&&b[3]>o[1]);
   for(const d of ns){
     const isKey=ko.has(d.id)||d.id===S.sel,fs=isKey?14.5:12.5,w=textW(d.id,fs),h=fs*1.15,cx=d.x*k,cy=d.y*k,r=rad(d)*k+2;
-    const tries=[[cx-w/2,cy-r-h,'up'],[cx-w/2,cy+r,'down'],[cx+r,cy-h/2,'right'],[cx-r-w,cy-h/2,'left']];
+    const tries=[[cx-w/2,cy-r-h,'up'],[cx-w/2,cy+r,'down'],[cx+r,cy-h/2,'right'],[cx-r-w,cy-h/2,'left'],[cx+r*.7,cy-r*.7-h,'ur'],[cx-r*.7-w,cy-r*.7-h,'ul'],[cx+r*.7,cy+r*.7,'dr'],[cx-r*.7-w,cy+r*.7,'dl'],[cx-w/2,cy-r-h*2.1,'up2'],[cx-w/2,cy+r+h*1.1,'down2']];
     let ok=false;for(const[x,y,where]of tries){const b=[x,y,x+w,y+h];if(!hit(b)){boxes.push(b);show.add(d.id);pos.set(d.id,[where,fs]);ok=true;break}}
     if(!ok&&isKey){boxes.push([tries[0][0],tries[0][1],tries[0][0]+w,tries[0][1]+h]);show.add(d.id);pos.set(d.id,['up',fs])}
   }
@@ -376,7 +384,7 @@ function placeLabels(){
     const t=this.lastChild,[where,fs]=pos.get(d.id)||['up',12.5],r=rad(d)+2/k;
     t.textContent=d.id===S.sel?d.id:short(d.id);
     t.setAttribute('font-size',fs/k);t.style.fontSize=(fs/k)+'px';t.style.strokeWidth=(3.5/k)+'px';
-    const a={up:['middle',0,-r-fs*.3/k],down:['middle',0,r+fs*.95/k],right:['start',r,fs*.35/k],left:['end',-r,fs*.35/k]}[where];
+    const q=r*.7,L=fs*1.15/k,a={up:['middle',0,-r-fs*.3/k],down:['middle',0,r+fs*.95/k],right:['start',r,fs*.35/k],left:['end',-r,fs*.35/k],ur:['start',q,-q-fs*.3/k],ul:['end',-q,-q-fs*.3/k],dr:['start',q,q+fs*.95/k],dl:['end',-q,q+fs*.95/k],up2:['middle',0,-r-fs*.3/k-L*1.1],down2:['middle',0,r+fs*.95/k+L*1.1]}[where];
     t.setAttribute('text-anchor',a[0]);t.setAttribute('x',a[1]);t.setAttribute('y',a[2]);t.removeAttribute('dy');
   });
 }
@@ -390,19 +398,19 @@ function fit(){
 function centerOn(t){const d=S.nodes.get(t);if(!d||d.x==null)return;const r=svg.node().getBoundingClientRect();svg.transition().duration(500).call(zoom.translateTo,d.x,d.y,[r.width/2,r.height/2])}
 
 /* ---------- 記事の欄 ---------- */
-function select(t){S.sel=t;S.path=null;S.focusCom=null;renderLegend();highlight();renderArt();if(S.nodes.get(t)?.expanded)centerOn(t)}
+function select(t){const ta=$('toArt');ta.textContent=`「${short(t)}」の説明を見る ↓`;ta.hidden=false;S.sel=t;S.path=null;S.focusCom=null;renderLegend();highlight();renderArt();if(S.nodes.get(t)?.expanded)centerOn(t)}
 async function renderArt(){
   const box=$('art'),t=S.sel;
-  if(!t||!S.nodes.has(t)){box.innerHTML='<p style="color:var(--sub);margin:0">ノードをクリックすると、その記事の要約と、網の中での位置づけがここに出ます。</p>';return}
+  if(!t||!S.nodes.has(t)){box.innerHTML='<p style="color:var(--sub);margin:0">丸を押すと、その記事の要約と、網の中での位置づけがここに出ます。</p>';return}
   const d=S.nodes.get(t),n=S.nodes.size,grpName=groupName(d.com);
   const url=`https://${S.lang}.wikipedia.org/wiki/${encodeURIComponent(t.replace(/ /g,'_'))}`;
   const role=d.bcRank<=3&&d.prRank>3?'異なる話題をつなぐ「橋渡し役」です。':d.prRank<=3?'この網の「中心」にある記事です。':d.deg<=1?'網の端にある記事です。広げると新しい方向へ伸びます。':'';
   box.innerHTML=`<div id="th"></div><h2>${esc(t)}</h2><p class="sum" id="sum">要約を読んでいます…</p><p class="src">出典：<a href="${url}" target="_blank" rel="noopener">Wikipedia「${esc(t)}」</a>（CC BY-SA 4.0）</p>
-    <div class="facts"><div>中心性<b>${d.prRank}位</b><span style="color:var(--sub)">${n}件中</span></div><div>橋渡し度<b>${d.bcRank}位</b><span style="color:var(--sub)">${n}件中</span></div><div>つながり<b>${d.deg}件</b></div><div>まとまり<b><span class="dot" style="background:${color(d.com)}"></span>${esc(grpName)}</b></div></div>
+    <div class="facts"><div>中心性<b>${d.prRank}位</b><span style="color:var(--sub)">${n}件中・よく参照される度合い</span></div><div>橋渡し度<b>${d.bcRank}位</b><span style="color:var(--sub)">${n}件中・話題どうしをつなぐ度合い</span></div><div>つながり<b>${d.deg}件</b></div><div>まとまり<b><span class="dot" style="background:${color(d.com)}"></span>${esc(grpName)}</b></div></div>
     ${role?`<p class="sum"><b>${role}</b></p>`:''}
-    <div class="btns"><button class="main" data-act="exp">${d.expanded?'もう一度広げる':'この記事から広げる'}</button><a href="${url}" target="_blank" rel="noopener"><button type="button">Wikipediaで読む</button></a><button data-act="rm">網から外す</button></div>`;
+    <div class="btns"><button class="main" data-act="exp">${d.expanded?'さらに広げる（別の記事を足す）':'この記事から広げる'}</button><a class="btnlink" href="${url}" target="_blank" rel="noopener">Wikipediaで読む</a><button data-act="rm">網から外す</button></div>`;
   box.querySelector('[data-act=exp]').onclick=()=>expand(t);
-  box.querySelector('a[target]').addEventListener('click',()=>track('open_wikipedia',{article:t,wiki_lang:S.lang}));
+  box.querySelector('a.btnlink').addEventListener('click',()=>track('open_wikipedia',{article:t,wiki_lang:S.lang}));
   box.querySelector('[data-act=rm]').onclick=()=>{removeNode(t);update();save();renderArt()};
   setBusy(S.busy);
   const s=await summary(t);if(S.sel!==t)return;
@@ -445,7 +453,7 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify({lang:S.lang,nodes:[
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(!d)return;S.lang=d.lang||'ja';$('lang').value=S.lang;for(const n of d.nodes)S.nodes.set(n.id,{...n});for(const e of d.edges)S.edges.set(ekey(e.s,e.t),{...e})}catch(e){}}
 
 /* ---------- 入力 ---------- */
-const EX={ja:['神社','明治維新','複雑ネットワーク','家系図','江戸','タレブ'],en:['Shinto shrine','Network science','Genealogy','Meiji Restoration','Edo period','Antifragility']};
+const EX={ja:['神社','明治維新','複雑ネットワーク','家系図','江戸','宇宙'],en:['Shinto shrine','Network science','Genealogy','Meiji Restoration','Edo period','Universe']};
 function renderExamples(){$('examples').innerHTML=EX[S.lang].map(t=>`<button type="button" data-ex="${esc(t)}">${esc(t)}</button>`).join('');$('examples').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('q').value=b.dataset.ex;start()})}
 async function start(){
   const q=$('q').value.trim();if(!q||S.busy)return;
@@ -458,13 +466,14 @@ async function start(){
 $('startForm').onsubmit=e=>{e.preventDefault();start()};
 let st;$('q').addEventListener('input',()=>{clearTimeout(st);const v=$('q').value.trim();if(!v)return;st=setTimeout(async()=>{try{const d=await api({action:'opensearch',search:v,limit:8,namespace:0});$('sugg').innerHTML=(d[1]||[]).map(t=>`<option value="${esc(t)}">`).join('')}catch(e){}},250)});
 $('k').oninput=()=>$('kv').textContent=$('k').value;
-$('lang').onchange=()=>{if(S.nodes.size&&S.lang!==$('lang').value){S.nodes.clear();S.edges.clear();S.sel=null;S.path=null}S.lang=$('lang').value;renderExamples();update();renderArt();save()};
-$('resetBtn').onclick=()=>{S.nodes.clear();S.edges.clear();S.sel=null;S.path=null;update();renderArt();save();status('新しく始めます。はじめの記事を入れてください。')};
+$('lang').onchange=()=>{if(S.nodes.size&&S.lang!==$('lang').value){if(!confirm('言語を切り替えると、いまの網は消えます。切り替えますか？')){$('lang').value=S.lang;return}status('言語を切り替えました。はじめの記事を入れてください。');S.nodes.clear();S.edges.clear();S.sel=null;S.path=null}S.lang=$('lang').value;renderExamples();update();renderArt();save()};
+$('resetBtn').onclick=()=>{if(S.nodes.size&&!confirm('いまの網を消して、新しく始めますか？'))return;S.nodes.clear();S.edges.clear();S.sel=null;S.path=null;update();renderArt();save();status('新しく始めます。はじめの記事を入れてください。')};
 
 {const r=svg.node().getBoundingClientRect();svg.call(zoom.transform,d3.zoomIdentity.translate(r.width/2,r.height/2))}
 {const L=$('legend'),btn=$('lgBtn');let open=false;try{open=localStorage.getItem('wn-legend')==='1'}catch(e){}
  const set=o=>{L.classList.toggle('open',o);btn.setAttribute('aria-expanded',o);btn.textContent=o?'図の見方をしまう':'図の見方';try{localStorage.setItem('wn-legend',o?'1':'0')}catch(e){}};
  set(open);btn.onclick=e=>{e.stopPropagation();set(!L.classList.contains('open'))};$('lgBody').addEventListener('click',e=>e.stopPropagation())}
+$('toArt').onclick=()=>$('art').scrollIntoView({behavior:'smooth',block:'start'});
 load();renderExamples();update();
 if(S.nodes.size)status(`前回の網（${S.nodes.size}件）を開きました。「新しく始める」で消せます。`);
 }
