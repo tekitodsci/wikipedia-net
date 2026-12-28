@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ウィキペディアの網</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7f5f0,#14161a);--panel:light-dark(#ffffff,#1d2026);--ink:light-dark(#1b1d21,#eceae4);--sub:light-dark(#5d6168,#a3a7ae);--line:light-dark(#d9d5cc,#33373f);--acc:light-dark(#0b57d0,#7fb0ff);--edge:light-dark(#9a958b,#5b6069)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Zen Kaku Gothic New","Hiragino Sans",sans-serif;margin:0;line-height:1.15}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
+button:hover{border-color:var(--acc)}button.main{background:var(--acc);color:light-dark(#fff,#0f1115);border-color:var(--acc);font-weight:700}
+button:disabled{opacity:.5;cursor:wait}
+input[type=text],select{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px;font-size:16px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+a{color:inherit;text-decoration:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+header h1{font-size:26px;font-weight:900;margin-right:auto}
+header h1 small{display:block;font-size:13px;font-weight:500;color:var(--sub);margin-top:4px;font-family:inherit}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl label{font-size:13px;color:var(--sub);display:flex;gap:6px;align-items:center}
+#q{width:15em}
+#status{padding:6px 18px;font-size:13px;color:var(--sub);min-height:30px;border-bottom:1px solid var(--line)}
+#status.err{color:light-dark(#b3261e,#ff8a80)}
+</style>
+<header>
+  <h1>ウィキペディアの網<small>記事のリンクをたどって、話題のつながりをネットワークで読む</small></h1>
+  <form class="ctl" id="startForm">
+    <input type="text" id="q" list="sugg" placeholder="記事名（例：神社）" autocomplete="off" aria-label="はじめの記事">
+    <datalist id="sugg"></datalist>
+    <button class="main" id="startBtn">ここから広げる</button>
+  </form>
+  <div class="ctl">
+    <label>言語 <select id="lang"><option value="ja">日本語</option><option value="en">English</option></select></label>
+    <label>一度に広げる数 <input type="range" id="k" min="8" max="40" value="18"><b id="kv">18</b></label>
+    <label><input type="checkbox" id="noDates" checked> 年・日付の記事を除く</label>
+    <button id="resetBtn" type="button">新しく始める</button>
+  </div>
+</header>
+<div id="status">はじめの記事を入れて「ここから広げる」を押してください。ノードをダブルクリックすると、その記事からさらに広がります。</div>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:calc(100vh - 118px);min-height:520px}
+#graphWrap{position:relative;overflow:hidden;border-right:1px solid var(--line)}
+#graph{width:100%;height:100%;display:block;touch-action:none}
+#graph .link{stroke:var(--edge);stroke-opacity:.45}
+#graph .link.mutual{stroke-opacity:.8;stroke-width:1.8}
+#graph .link.hl{stroke:var(--acc);stroke-opacity:1;stroke-width:3}
+#graph .link.dim{stroke-opacity:.08}
+#graph .node circle{stroke:var(--bg);stroke-width:1.5;cursor:pointer}
+#graph .node.expanded circle{stroke:var(--ink);stroke-width:2.2}
+#graph .node.sel circle{stroke:var(--acc);stroke-width:4}
+#graph .node.dim{opacity:.18}
+#graph .node text{font-size:12px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none;display:none}
+#graph .node.lbl text,#graph .node:hover text{display:block}
+#graph .node.big text{font-size:14px;font-weight:700}
+#legend{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--sub);background:color-mix(in srgb,var(--bg) 85%,transparent);padding:6px 10px;border-radius:8px;max-width:calc(100% - 24px)}
+#empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--sub);padding:24px}
+#empty h2{font-size:34px;color:var(--ink);margin-bottom:10px}
+#empty .ex{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}
+aside{overflow:auto;background:var(--panel)}
+@media(max-width:900px){main{grid-template-columns:1fr;height:auto}#graphWrap{height:62vh;border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+<main>
+  <div id="graphWrap">
+    <svg id="graph" aria-label="記事のネットワーク図"></svg>
+    <div id="empty"><div><h2>記事をひとつ選んで、網を広げる</h2>リンクを返し合っている記事ほど強く結びつき、<br>よく参照される記事ほど大きく、同じ話題のまとまりは同じ色になります。<div class="ex" id="examples"></div></div></div>
+    <div id="legend" hidden>大きさ＝中心性（PageRank）／色＝話題のまとまり／太い線＝相互リンク／黒い縁＝広げた記事</div>
+  </div>
+
+<style>
+aside section{padding:16px 18px;border-bottom:1px solid var(--line)}
+#art h2{font-size:22px}
+#art .thumb{float:right;width:96px;height:96px;object-fit:cover;border-radius:8px;margin:0 0 8px 10px}
+#art .sum{font-size:14px;margin:8px 0}
+#art .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;font-size:13px;margin:10px 0;clear:both}
+#art .facts b{display:block;font-size:18px;font-family:"Zen Kaku Gothic New",sans-serif}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.tabs{display:flex;gap:4px;overflow-x:auto;padding:10px 12px 0;border-bottom:1px solid var(--line)}
+.tabs button{flex:none;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;white-space:nowrap;padding:8px 10px;font-weight:700;color:var(--sub)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
+#panel{padding:14px 18px}
+#panel p.lead{font-size:13px;color:var(--sub);margin:0 0 10px}
+.rank{list-style:none;margin:0;padding:0}
+.rank li{display:grid;grid-template-columns:1.6em minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)}
+.rank li .n{color:var(--sub);font-size:12px;text-align:right}
+.rank li .bar{height:6px;border-radius:3px;background:var(--acc);margin-top:3px}
+.t{background:none;border:0;padding:0;min-height:0;text-align:left;cursor:pointer;font-weight:700;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.t:hover{text-decoration-color:var(--acc)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.grp{padding:8px 0;border-bottom:1px dashed var(--line)}
+.grp h3{font-size:15px;margin-bottom:4px}
+.grp .mem{font-size:13px;color:var(--sub)}
+.path{display:grid;gap:8px}
+.steps{margin:10px 0 0;padding-left:1.4em}
+.steps li{padding:3px 0}
+</style>
+  <aside>
+    <section id="art"><p style="color:var(--sub);margin:0">ノードをクリックすると、その記事の要約と、網の中での位置づけがここに出ます。</p></section>
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div id="panel"></div>
+  </aside>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>
+{
+/* ---------- 状態 ---------- */
+const S={lang:'ja',nodes:new Map(),edges:new Map(),sel:null,busy:false,tab:'center',path:null,focus:null};
+const $=id=>document.getElementById(id);
+const COLORS=['#e8590c','#1c7ed6','#2b8a3e','#ae3ec9','#c92a2a','#0c8599','#e67700','#5f3dc4','#a61e4d','#5c940d','#495057'];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const chunks=(a,n)=>{const r=[];for(let i=0;i<a.length;i+=n)r.push(a.slice(i,i+n));return r};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function status(msg,err){const s=$('status');s.textContent=msg;s.classList.toggle('err',!!err)}
+
+/* ---------- Wikipedia API ---------- */
+const apiUrl=()=>`https://${S.lang}.wikipedia.org/w/api.php?origin=*`;
+async function api(p){
+  const body=new URLSearchParams({...p,format:'json',formatversion:'2'});
+  for(let t=0;t<4;t++){
+    try{const r=await fetch(apiUrl(),{method:'POST',body});if(r.ok){const d=await r.json();if(!d.error)return d;throw new Error(d.error.info)}}catch(e){if(t===3)throw e}
+    await sleep(600*(t+1));
+  }
+  throw new Error('Wikipediaに接続できませんでした');
+}
+async function queryLinks(p,maxPages=30){
+  const out=[];let cont={},n=0;
+  do{const d=await api({action:'query',prop:'links',plnamespace:0,pllimit:'max',...p,...cont});
+    for(const pg of d.query?.pages||[])for(const l of pg.links||[])out.push([pg.title,l.title]);
+    cont=d.continue||null;n++}while(cont&&n<maxPages);
+  return out;
+}
+async function pool(items,n,fn){let i=0;const res=[];await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const k=i++;res[k]=await fn(items[k],k)}}));return res}
+async function linksBetween(from,to,label){
+  if(!from.length||!to.length)return[];
+  const tasks=[];for(const a of chunks(from,50))for(const b of chunks(to,50))tasks.push([a,b]);
+  let done=0;
+  const r=await pool(tasks,5,async([a,b])=>{const x=await queryLinks({titles:a.join('|'),pltitles:b.join('|')});done++;if(label)status(`${label}（${done}/${tasks.length}）`);return x});
+  return r.flat();
+}
+async function resolve(t){
+  const d=await api({action:'query',titles:t,redirects:1});
+  const pg=d.query?.pages?.[0];if(!pg||pg.missing)return null;return pg.title;
+}
+const sumCache=new Map();
+async function summary(t){
+  const key=S.lang+':'+t;if(sumCache.has(key))return sumCache.get(key);
+  try{const r=await fetch(`https://${S.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t.replace(/ /g,'_'))}`);const d=r.ok?await r.json():null;sumCache.set(key,d);return d}catch(e){return null}
+}
+
+/* ---------- 雑音になる記事を除く ---------- */
+const ID_JA=['ISBN','国際標準図書番号','デジタルオブジェクト識別子','バーチャル国際典拠ファイル','米国議会図書館管理番号','国立国会図書館','典拠管理','ウィキデータ','国際標準逐次刊行物番号','PubMed','OCLC','ISNI','CiNii','国際標準名称識別子','統合規範ファイル','フランス国立図書館','ウィキメディア・コモンズ','ウィキソース','ウィキブックス'];
+const ID_EN=['Wikidata','Wikimedia Commons','Digital object identifier'];
+function keep(t){
+  if(S.lang==='ja'){if(ID_JA.includes(t))return false;if($('noDates').checked&&(/^(紀元前)?\d{1,4}年(代)?$/.test(t)||/^\d{1,2}月\d{1,2}日$/.test(t)||/^\d+世紀$/.test(t)||/^\d{1,2}月$/.test(t)))return false}
+  else{if(ID_EN.includes(t)||/ \(identifier\)$/.test(t))return false;if($('noDates').checked&&(/^(AD )?\d{1,4}( BC)?$/.test(t)||/^\d{1,4}s( BC)?$/.test(t)||/^(January|February|March|April|May|June|July|August|September|October|November|December)( \d{1,2})?$/.test(t)||/^\d{1,2}(st|nd|rd|th) century/.test(t)))return false}
+  return true;
+}
+
+/* ---------- グラフの操作 ---------- */
+const ekey=(a,b)=>a<b?a+'\u0001'+b:b+'\u0001'+a;
+function addNode(t,near){if(!S.nodes.has(t)){const p=near&&S.nodes.get(near);S.nodes.set(t,{id:t,expanded:false,x:p?p.x+(Math.random()-.5)*60:undefined,y:p?p.y+(Math.random()-.5)*60:undefined})}return S.nodes.get(t)}
+function addLink(a,b){ // a→b の一方向リンク
+  if(a===b||!S.nodes.has(a)||!S.nodes.has(b))return;
+  const k=ekey(a,b);let e=S.edges.get(k);if(!e){e={s:a<b?a:b,t:a<b?b:a,f:false,r:false};S.edges.set(k,e)}
+  if(a===e.s)e.f=true;else e.r=true;
+}
+function removeNode(t){S.nodes.delete(t);for(const[k,e]of S.edges)if(e.s===t||e.t===t)S.edges.delete(k);if(S.sel===t)S.sel=null;S.path=null}
+
+async function expand(t){
+  if(S.busy)return;S.busy=true;setBusy(true);
+  try{
+    const K=+$('k').value;
+    status(`「${t}」のリンク先を読んでいます`);
+    const out=[...new Set((await queryLinks({titles:t},4)).map(x=>x[1]))].filter(x=>x!==t&&keep(x));
+    if(!out.length){status(`「${t}」からのリンクが見つかりませんでした`);addNode(t).expanded=true;return}
+    const back=new Set((await linksBetween(out,[t],`${out.length}件のリンク先のうち、「${t}」にリンクを返している記事を探しています`)).map(x=>x[0]));
+    const mutual=out.filter(x=>back.has(x));
+    let cands=mutual.slice(0,160);
+    if(cands.length<K*2)cands=cands.concat(out.filter(x=>!back.has(x)).slice(0,K*3-cands.length));
+    const fresh=cands.filter(x=>!S.nodes.has(x));
+    const existing=[...S.nodes.keys()];
+    const inter=await linksBetween(fresh,fresh.concat(existing),'候補どうしの結びつきを測っています');
+    const freshSet=new Set(fresh),score=new Map(fresh.map(x=>[x,back.has(x)?3:0]));
+    for(const[a,b]of inter){score.set(a,score.get(a)+1);if(freshSet.has(b))score.set(b,score.get(b)+1);else score.set(a,score.get(a)+1)}
+    const picked=fresh.sort((a,b)=>score.get(b)-score.get(a)).slice(0,K);
+    addNode(t).expanded=true;
+    for(const c of picked)addNode(c,t);
+    for(const c of cands)if(S.nodes.has(c)){addLink(t,c);if(back.has(c))addLink(c,t)}
+    for(const[a,b]of inter)addLink(a,b);
+    const ex2=existing.filter(x=>x!==t);
+    const inb=await linksBetween(ex2,picked,'すでにある記事とのつながりを確かめています');
+    for(const[a,b]of inb)addLink(a,b);
+    status(`「${t}」から${picked.length}件を広げました（相互リンク${mutual.length}件・リンク先${out.length}件から選択）。ノードをダブルクリックすると、さらに広がります。`);
+  }catch(e){status('読み込みに失敗しました：'+e.message+'。少し待ってもう一度試してください。',true)}
+  finally{S.busy=false;setBusy(false);update();save()}
+}
+function setBusy(b){for(const id of['startBtn','resetBtn'])$(id).disabled=b;document.querySelectorAll('[data-act]').forEach(x=>x.disabled=b)}
+
+/* ---------- ネットワークの指標 ---------- */
+function analyze(){
+  const ids=[...S.nodes.keys()],n=ids.length,ix=new Map(ids.map((t,i)=>[t,i]));
+  const adj=ids.map(()=>new Map()),out=ids.map(()=>[]);
+  for(const e of S.edges.values()){const a=ix.get(e.s),b=ix.get(e.t);if(a==null||b==null)continue;const w=e.f&&e.r?2:1;adj[a].set(b,w);adj[b].set(a,w);if(e.f)out[a].push(b);if(e.r)out[b].push(a)}
+  // PageRank（向きつき）
+  let pr=new Float64Array(n).fill(1/n);
+  for(let it=0;it<40;it++){const nx=new Float64Array(n).fill(.15/n);let dang=0;for(let i=0;i<n;i++){if(out[i].length){const s=.85*pr[i]/out[i].length;for(const j of out[i])nx[j]+=s}else dang+=pr[i]}for(let i=0;i<n;i++)nx[i]+=.85*dang/n;pr=nx}
+  // 媒介中心性（Brandes法・向きなし）
+  const bc=new Float64Array(n);
+  for(let s=0;s<n;s++){const st=[],P=ids.map(()=>[]),sig=new Float64Array(n),d=new Int32Array(n).fill(-1),q=[s];sig[s]=1;d[s]=0;
+    for(let h=0;h<q.length;h++){const v=q[h];st.push(v);for(const w of adj[v].keys()){if(d[w]<0){d[w]=d[v]+1;q.push(w)}if(d[w]===d[v]+1){sig[w]+=sig[v];P[w].push(v)}}}
+    const dl=new Float64Array(n);while(st.length){const w=st.pop();for(const v of P[w])dl[v]+=sig[v]/sig[w]*(1+dl[w]);if(w!==s)bc[w]+=dl[w]}}
+  // 話題のまとまり（Louvain法の局所移動）
+  const k=adj.map(m=>{let s=0;for(const w of m.values())s+=w;return s}),m2=k.reduce((a,b)=>a+b,0)||1;
+  const com=ids.map((_,i)=>i),tot=k.slice();
+  let moved=true,guard=0;
+  while(moved&&guard++<30){moved=false;
+    for(const i of d3.shuffle(ids.map((_,i)=>i))){const ci=com[i];tot[ci]-=k[i];const wc=new Map();for(const[j,w]of adj[i])wc.set(com[j],(wc.get(com[j])||0)+w);
+      let best=ci,bg=(wc.get(ci)||0)-tot[ci]*k[i]/m2;for(const[c,w]of wc){const g=w-tot[c]*k[i]/m2;if(g>bg+1e-12){bg=g;best=c}}
+      com[i]=best;tot[best]+=k[i];if(best!==ci)moved=true}}
+  // まとまりに番号（大きい順）
+  const sizes=new Map();com.forEach(c=>sizes.set(c,(sizes.get(c)||0)+1));
+  const order=[...sizes.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0]),cid=new Map(order.map((c,i)=>[c,i]));
+  const rank=arr=>{const o=ids.map((_,i)=>i).sort((a,b)=>arr[b]-arr[a]);const r=new Int32Array(n);o.forEach((i,p)=>r[i]=p+1);return r};
+  const prR=rank(pr),bcR=rank(bc);
+  ids.forEach((t,i)=>Object.assign(S.nodes.get(t),{pr:pr[i],bc:bc[i],deg:adj[i].size,com:cid.get(com[i]),prRank:prR[i],bcRank:bcR[i]}));
+  S.adj=new Map(ids.map((t,i)=>[t,[...adj[i].keys()].map(j=>ids[j])]));
+  S.ncom=order.length;
+}
+const color=c=>c<COLORS.length-1?COLORS[c]:COLORS[COLORS.length-1];
+function shortest(a,b){
+  if(!S.adj?.has(a)||!S.adj.has(b))return null;const prev=new Map([[a,null]]),q=[a];
+  for(let h=0;h<q.length;h++){const v=q[h];if(v===b)break;for(const w of S.adj.get(v))if(!prev.has(w)){prev.set(w,v);q.push(w)}}
+  if(!prev.has(b))return null;const p=[];for(let v=b;v!=null;v=prev.get(v))p.unshift(v);return p;
+}
+
+/* ---------- 描画 ---------- */
+const svg=d3.select('#graph'),root=svg.append('g'),gL=root.append('g'),gN=root.append('g');
+const zoom=d3.zoom().scaleExtent([.15,5]).on('zoom',e=>root.attr('transform',e.transform));svg.call(zoom).on('dblclick.zoom',null);
+const sim=d3.forceSimulation().force('link',d3.forceLink().id(d=>d.id).distance(l=>l.mutual?55:85).strength(l=>l.mutual?.5:.2))
+  .force('charge',d3.forceManyBody().strength(-220)).force('collide',d3.forceCollide(d=>rad(d)+3)).force('x',d3.forceX().strength(.04)).force('y',d3.forceY().strength(.04));
+const rad=d=>5+Math.sqrt((d.pr||0)*S.nodes.size)*6;
+let linkSel=gL.selectAll('line'),nodeSel=gN.selectAll('g');
+function update(){
+  analyze();
+  const has=S.nodes.size>0;$('empty').hidden=has;$('legend').hidden=!has;
+  const nodes=[...S.nodes.values()],links=[...S.edges.values()].map(e=>({source:e.s,target:e.t,mutual:e.f&&e.r,key:ekey(e.s,e.t)}));
+  const lblCut=Math.min(16,Math.ceil(nodes.length*.25));
+  linkSel=gL.selectAll('line').data(links,d=>d.key).join('line').attr('class',d=>'link'+(d.mutual?' mutual':''));
+  nodeSel=gN.selectAll('g.node').data(nodes,d=>d.id).join(en=>{const g=en.append('g').attr('class','node');g.append('circle');g.append('text').attr('dy','-0.9em').attr('text-anchor','middle');
+      g.on('click',(e,d)=>{e.stopPropagation();select(d.id)}).on('dblclick',(e,d)=>{e.stopPropagation();expand(d.id)})
+       .call(d3.drag().on('start',(e,d)=>{if(!e.active)sim.alphaTarget(.2).restart();d.fx=d.x;d.fy=d.y}).on('drag',(e,d)=>{d.fx=e.x;d.fy=e.y}).on('end',(e,d)=>{if(!e.active)sim.alphaTarget(0);d.fx=null;d.fy=null}));return g});
+  nodeSel.select('circle').attr('r',rad).attr('fill',d=>color(d.com));
+  nodeSel.select('text').text(d=>d.id);
+  nodeSel.classed('expanded',d=>d.expanded).classed('lbl',d=>d.prRank<=lblCut||d.id===S.sel).classed('big',d=>d.prRank<=3);
+  sim.nodes(nodes).on('tick',()=>{linkSel.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);nodeSel.attr('transform',d=>`translate(${d.x},${d.y})`)});
+  sim.force('link').links(links);sim.alpha(.6).restart();
+  highlight();renderTabs();renderPanel();if(S.sel)renderArt();
+}
+svg.on('click',()=>{S.sel=null;S.path=null;highlight();renderArt()});
+function highlight(){
+  const pathSet=S.path?new Set(S.path):null,pathEdges=S.path?new Set(S.path.slice(1).map((t,i)=>ekey(S.path[i],t))):null;
+  const nb=S.sel?new Set([S.sel,...(S.adj?.get(S.sel)||[])]):null;
+  nodeSel.classed('sel',d=>d.id===S.sel).classed('dim',d=>pathSet?!pathSet.has(d.id):nb?!nb.has(d.id):false).classed('lbl',d=>(pathSet&&pathSet.has(d.id))||(nb&&nb.has(d.id)&&S.nodes.size<60)||d.prRank<=Math.min(16,Math.ceil(S.nodes.size*.25))||d.id===S.sel);
+  linkSel.classed('hl',d=>pathEdges?pathEdges.has(d.key):S.sel?(d.source.id===S.sel||d.target.id===S.sel):false)
+    .classed('dim',d=>pathEdges?!pathEdges.has(d.key):S.sel?!(d.source.id===S.sel||d.target.id===S.sel):false);
+}
+function centerOn(t){const d=S.nodes.get(t);if(!d||d.x==null)return;const r=svg.node().getBoundingClientRect();svg.transition().duration(500).call(zoom.translateTo,d.x,d.y,[r.width/2,r.height/2])}
+
+/* ---------- 記事の欄 ---------- */
+function select(t){S.sel=t;S.path=null;highlight();renderArt();centerOn(t)}
+async function renderArt(){
+  const box=$('art'),t=S.sel;
+  if(!t||!S.nodes.has(t)){box.innerHTML='<p style="color:var(--sub);margin:0">ノードをクリックすると、その記事の要約と、網の中での位置づけがここに出ます。</p>';return}
+  const d=S.nodes.get(t),n=S.nodes.size,grpName=groupName(d.com);
+  const url=`https://${S.lang}.wikipedia.org/wiki/${encodeURIComponent(t.replace(/ /g,'_'))}`;
+  const role=d.bcRank<=3&&d.prRank>3?'異なる話題をつなぐ「橋渡し役」です。':d.prRank<=3?'この網の「中心」にある記事です。':d.deg<=1?'網の端にある記事です。広げると新しい方向へ伸びます。':'';
+  box.innerHTML=`<div id="th"></div><h2>${esc(t)}</h2><p class="sum" id="sum">要約を読んでいます…</p>
+    <div class="facts"><div>中心性<b>${d.prRank}位</b><span style="color:var(--sub)">${n}件中</span></div><div>橋渡し度<b>${d.bcRank}位</b><span style="color:var(--sub)">${n}件中</span></div><div>つながり<b>${d.deg}件</b></div><div>まとまり<b><span class="dot" style="background:${color(d.com)}"></span>${esc(grpName)}</b></div></div>
+    ${role?`<p class="sum"><b>${role}</b></p>`:''}
+    <div class="btns"><button class="main" data-act="exp">${d.expanded?'もう一度広げる':'この記事から広げる'}</button><a href="${url}" target="_blank" rel="noopener"><button type="button">Wikipediaで読む</button></a><button data-act="rm">網から外す</button></div>`;
+  box.querySelector('[data-act=exp]').onclick=()=>expand(t);
+  box.querySelector('[data-act=rm]').onclick=()=>{removeNode(t);update();save();renderArt()};
+  setBusy(S.busy);
+  const s=await summary(t);if(S.sel!==t)return;
+  $('sum').textContent=s?.extract||'要約を読み込めませんでした。';
+  if(s?.thumbnail?.source){const img=new Image();img.className='thumb';img.alt='';img.src=s.thumbnail.source;$('th').replaceWith(img)}
+}
+function groupName(c){let best=null;for(const d of S.nodes.values())if(d.com===c&&(!best||d.pr>best.pr))best=d;return best?best.id+'のまわり':''}
+
+/* ---------- 読み解きのタブ ---------- */
+const TABS=[['center','中心'],['bridge','橋渡し役'],['groups','まとまり'],['surprise','意外なつながり'],['path','道をさがす']];
+function renderTabs(){$('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" aria-selected="${S.tab===k}" data-tab="${k}">${l}</button>`).join('');$('tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;renderTabs();renderPanel()})}
+const tbtn=t=>`<button class="t" data-sel="${esc(t)}">${esc(t)}</button>`;
+function renderPanel(){
+  const p=$('panel'),N=[...S.nodes.values()];
+  if(!N.length){p.innerHTML='<p class="lead">網を広げると、ここに読み解きが出ます。</p>';return}
+  if(S.tab==='center'){const top=N.sort((a,b)=>b.pr-a.pr).slice(0,12),mx=top[0].pr;
+    p.innerHTML=`<p class="lead">多くの記事から、しかも重要な記事から参照されている順（PageRank）。この網の「重心」です。</p><ol class="rank">${top.map((d,i)=>`<li><span class="n">${i+1}</span><div>${tbtn(d.id)}<div class="bar" style="width:${(d.pr/mx*100).toFixed(0)}%;background:${color(d.com)}"></div></div><span class="n">${d.deg}本</span></li>`).join('')}</ol>`}
+  if(S.tab==='bridge'){const top=N.filter(d=>d.bc>0).sort((a,b)=>b.bc-a.bc).slice(0,12),mx=top[0]?.bc||1;
+    p.innerHTML=`<p class="lead">記事と記事を結ぶ最短の道筋に、よく出てくる順（媒介中心性）。別々の話題をつなぐ「意外な要」が上がってきます。</p>${top.length?`<ol class="rank">${top.map((d,i)=>`<li><span class="n">${i+1}</span><div>${tbtn(d.id)}<div class="bar" style="width:${(d.bc/mx*100).toFixed(0)}%;background:${color(d.com)}"></div></div><span class="n">中心${d.prRank}位</span></li>`).join('')}</ol>`:'<p>まだ橋渡し役はいません。2つ以上の記事から広げてみてください。</p>'}`}
+  if(S.tab==='groups'){const g=new Map();for(const d of N){if(!g.has(d.com))g.set(d.com,[]);g.get(d.com).push(d)}
+    p.innerHTML=`<p class="lead">内側で密にリンクし合う記事のまとまり（モジュラリティ最大化）。話題の「島」です。</p>${[...g.entries()].sort((a,b)=>a[0]-b[0]).map(([c,ms])=>{ms.sort((a,b)=>b.pr-a.pr);return`<div class="grp"><h3><span class="dot" style="background:${color(c)}"></span>${esc(ms[0].id)}のまわり <small style="color:var(--sub);font-weight:500">${ms.length}件</small></h3><div class="mem">${ms.slice(0,8).map(d=>tbtn(d.id)).join('、')}${ms.length>8?' ほか':''}</div></div>`}).join('')}`}
+  if(S.tab==='surprise'){const cross=[...S.edges.values()].map(e=>[S.nodes.get(e.s),S.nodes.get(e.t),e]).filter(([a,b])=>a&&b&&a.com!==b.com).sort((x,y)=>(y[0].bc+y[1].bc)-(x[0].bc+x[1].bc)).slice(0,12);
+    p.innerHTML=`<p class="lead">ふだんは別の島にいる記事どうしの直接リンク。読み物としての「寄り道」の入口です。</p>${cross.length?`<ul class="rank">${cross.map(([a,b,e])=>`<li><span class="n"><span class="dot" style="background:${color(a.com)}"></span></span><div>${tbtn(a.id)} ${e.f&&e.r?'⇄':e.f?'→':'←'} ${tbtn(b.id)}</div><span class="n"><span class="dot" style="background:${color(b.com)}"></span></span></li>`).join('')}</ul>`:'<p>まだ島が1つだけです。別の方向に広げると現れます。</p>'}`}
+  if(S.tab==='path'){const opts=N.map(d=>`<option value="${esc(d.id)}">`).join('');
+    p.innerHTML=`<p class="lead">網の中で、2つの記事が何歩でつながるかをさがします（最短経路）。</p><datalist id="nodelist">${opts}</datalist>
+      <form class="path" id="pathForm"><input type="text" id="pa" list="nodelist" placeholder="出発の記事" value="${esc(S.pa||'')}"><input type="text" id="pb" list="nodelist" placeholder="到着の記事" value="${esc(S.pb||'')}"><div class="btns"><button class="main">道をさがす</button><button type="button" id="pclr">表示を消す</button></div></form><div id="pres"></div>`;
+    $('pathForm').onsubmit=e=>{e.preventDefault();S.pa=$('pa').value.trim();S.pb=$('pb').value.trim();const pth=shortest(S.pa,S.pb);
+      if(!S.nodes.has(S.pa)||!S.nodes.has(S.pb)){$('pres').innerHTML='<p>どちらも網の中にある記事を選んでください。</p>';return}
+      if(!pth){$('pres').innerHTML='<p>この網の中ではつながっていません。間の記事を広げると道ができるかもしれません。</p>';S.path=null;highlight();return}
+      S.path=pth;S.sel=null;highlight();$('pres').innerHTML=`<p><b>${pth.length-1}歩</b>でつながります。</p><ol class="steps">${pth.map(t=>`<li>${tbtn(t)}</li>`).join('')}</ol>`;bindT($('pres'))};
+    $('pclr').onclick=()=>{S.path=null;$('pres').innerHTML='';highlight()}}
+  bindT(p);
+}
+function bindT(el){el.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>select(b.dataset.sel))}
+
+/* ---------- 保存（このブラウザの中だけ） ---------- */
+const KEY='wikipedia-net-v1';
+function save(){try{localStorage.setItem(KEY,JSON.stringify({lang:S.lang,nodes:[...S.nodes.values()].map(d=>({id:d.id,expanded:d.expanded,x:d.x,y:d.y})),edges:[...S.edges.values()]}))}catch(e){}}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(!d)return;S.lang=d.lang||'ja';$('lang').value=S.lang;for(const n of d.nodes)S.nodes.set(n.id,{...n});for(const e of d.edges)S.edges.set(ekey(e.s,e.t),{...e})}catch(e){}}
+
+/* ---------- 入力 ---------- */
+const EX={ja:['神社','明治維新','複雑ネットワーク','家系図','江戸','タレブ'],en:['Shinto shrine','Network science','Genealogy','Meiji Restoration','Edo period','Antifragility']};
+function renderExamples(){$('examples').innerHTML=EX[S.lang].map(t=>`<button type="button" data-ex="${esc(t)}">${esc(t)}</button>`).join('');$('examples').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('q').value=b.dataset.ex;start()})}
+async function start(){
+  const q=$('q').value.trim();if(!q||S.busy)return;
+  status('記事を探しています');
+  try{const t=await resolve(q);if(!t){status(`「${q}」という記事は見つかりませんでした。候補から選んでみてください。`,true);return}
+    if(!S.nodes.has(t)){addNode(t)}update();select(t);await expand(t);select(t)}
+  catch(e){status('Wikipediaに接続できませんでした：'+e.message,true)}
+}
+$('startForm').onsubmit=e=>{e.preventDefault();start()};
+let st;$('q').addEventListener('input',()=>{clearTimeout(st);const v=$('q').value.trim();if(!v)return;st=setTimeout(async()=>{try{const d=await api({action:'opensearch',search:v,limit:8,namespace:0});$('sugg').innerHTML=(d[1]||[]).map(t=>`<option value="${esc(t)}">`).join('')}catch(e){}},250)});
+$('k').oninput=()=>$('kv').textContent=$('k').value;
+$('lang').onchange=()=>{if(S.nodes.size&&S.lang!==$('lang').value){S.nodes.clear();S.edges.clear();S.sel=null;S.path=null}S.lang=$('lang').value;renderExamples();update();renderArt();save()};
+$('resetBtn').onclick=()=>{S.nodes.clear();S.edges.clear();S.sel=null;S.path=null;update();renderArt();save();status('新しく始めます。はじめの記事を入れてください。')};
+
+{const r=svg.node().getBoundingClientRect();svg.call(zoom.transform,d3.zoomIdentity.translate(r.width/2,r.height/2))}
+load();renderExamples();update();
+if(S.nodes.size)status(`前回の網（${S.nodes.size}件）を開きました。「新しく始める」で消せます。`);
+}
+</script>
+</body>
+</html>
