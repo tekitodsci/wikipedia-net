@@ -193,13 +193,49 @@ async function queryLinks(p,maxPages=30){
   return out;
 }
 async function pool(items,n,fn){let i=0;const res=[];await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const k=i++;res[k]=await fn(items[k],k)}}));return res}
-async function linksBetween(from,to,label){
-  if(!from.length||!to.length)return[];
-  const tasks=[];for(const a of chunks(from,50))for(const b of chunks(to,50))tasks.push([a,b]);
-  let done=0;
-  const r=await pool(tasks,5,async([a,b])=>{const x=await queryLinks({titles:a.join('|'),pltitles:b.join('|')});done++;if(label)status(`${label}（${done}/${tasks.length}）`);return x});
-  return r.flat();
+/* ---------- 本文のリンクだけを読む ----------
+   APIの prop=links には、記事の下にある一覧表（ナビゲーションボックス）のリンクも混ざる。
+   一覧表の記事どうしは必ず互いにつながるため、網がひとかたまりになる。
+   そこで本文の元の文（ウィキテキスト）から [[リンク]] だけを、出てくる順に取り出す。 */
+const bodyCache=new Map(),alias=new Map();
+const ckey=t=>S.lang+':'+t;
+const NS=/^:?(ファイル|画像|カテゴリ|特別|利用者|ノート|プロジェクト|Wikipedia|WP|Template|Help|Portal|Category|File|Image|Special|User|Talk|Media|Module|Draft|wikt|commons|s|b|q|n|d|m|[a-z]{2,3}(-[a-z]+)*):/i;
+function parseLinks(w){
+  w=w.replace(/<!--[\s\S]*?-->/g,'').replace(/<ref[^>]*\/>/gi,'').replace(/<ref[\s\S]*?<\/ref>/gi,'').replace(/<gallery[\s\S]*?<\/gallery>/gi,'');
+  const out=[],seen=new Set();
+  for(const m of w.matchAll(/\[\[([^\[\]|#]+)(?:#[^\[\]|]*)?(?:\|[^\[\]]*)?\]\]/g)){
+    let t=m[1].replace(/_/g,' ').replace(/\s+/g,' ').trim();
+    if(!t||NS.test(t))continue;
+    t=t.replace(/^:/,'');t=t[0].toUpperCase()+t.slice(1);
+    if(!seen.has(t)){seen.add(t);out.push(t)}
+  }
+  return out;
 }
+async function loadBodies(titles,label){
+  const need=[...new Set(titles)].filter(t=>!bodyCache.has(ckey(t)));
+  const parts=chunks(need,10);let done=0;
+  await pool(parts,4,async part=>{
+    let cont={},n=0;
+    do{const d=await api({action:'query',prop:'revisions',rvprop:'content',rvslots:'main',titles:part.join('|'),...cont});
+      for(const pg of d.query?.pages||[]){const c=pg.revisions?.[0]?.slots?.main?.content;if(c!=null)bodyCache.set(ckey(pg.title),parseLinks(c))}
+      cont=d.continue||null;n++}while(cont&&n<12);
+    done++;if(label)status(`${label}（${done}/${parts.length}）`);
+  });
+  for(const t of need)if(!bodyCache.has(ckey(t)))bodyCache.set(ckey(t),[]);
+}
+// 転送（別名）をたどって正式な記事名にそろえる。存在しない記事は除く
+async function canonical(titles){
+  const need=titles.filter(t=>!alias.has(ckey(t)));
+  await pool(chunks(need,50),4,async part=>{
+    const d=await api({action:'query',titles:part.join('|'),redirects:1});
+    const step=new Map();for(const x of[...(d.query?.normalized||[]),...(d.query?.redirects||[])])step.set(x.from,x.to);
+    const ok=new Set((d.query?.pages||[]).filter(x=>!x.missing&&!x.invalid&&x.ns===0).map(x=>x.title));
+    for(const t of part){let u=t,g=0;while(step.has(u)&&g++<4)u=step.get(u);alias.set(ckey(t),ok.has(u)?u:null)}
+  });
+  return[...new Set(titles.map(t=>alias.get(ckey(t))).filter(Boolean))];
+}
+const bodySet=t=>new Set((bodyCache.get(ckey(t))||[]).map(x=>alias.get(ckey(x))||x));
+
 async function resolve(t){
   const d=await api({action:'query',titles:t,redirects:1});
   const pg=d.query?.pages?.[0];if(!pg||pg.missing)return null;return pg.title;
@@ -234,28 +270,34 @@ async function expand(t){
   try{
     const K=+$('k').value;
     status(`「${t}」のリンク先を読んでいます`);
-    const out=[...new Set((await queryLinks({titles:t},4)).map(x=>x[1]))].filter(x=>x!==t&&keep(x));
+    await loadBodies([t]);
+    let out=(await canonical((bodyCache.get(ckey(t))||[]).filter(keep))).filter(x=>x!==t&&keep(x));
+    if(out.length<K)out=[...new Set(out.concat((await queryLinks({titles:t},2)).map(x=>x[1]).filter(x=>x!==t&&keep(x))))];
     if(!out.length){status(`「${t}」からのリンクが見つかりませんでした`);addNode(t).expanded=true;return}
-    const back=new Set((await linksBetween(out,[t],`${out.length}件のリンク先のうち、「${t}」にリンクを返している記事を探しています`)).map(x=>x[0]));
-    const mutual=out.filter(x=>back.has(x));
-    let cands=mutual.slice(0,160);
-    if(cands.length<K*2)cands=cands.concat(out.filter(x=>!back.has(x)).slice(0,K*3-cands.length));
+    // 候補：冒頭に近いものを優先し、残りは記事全体からまんべんなく
+    const existing=[...S.nodes.keys()],MAX=90,HEAD=45,pos=new Map(out.map((x,i)=>[x,i]));
+    let cands=out;
+    if(out.length>MAX){const rest=out.slice(HEAD),st=rest.length/(MAX-HEAD);cands=out.slice(0,HEAD).concat(Array.from({length:MAX-HEAD},(_,i)=>rest[Math.floor(i*st)]))}
+    cands=[...new Set(cands.concat(out.filter(x=>S.nodes.has(x))))];
     const fresh=cands.filter(x=>!S.nodes.has(x));
-    const existing=[...S.nodes.keys()];
-    const inter=await linksBetween(fresh,fresh.concat(existing),'候補どうしの結びつきを測っています');
-    const freshSet=new Set(fresh),score=new Map(fresh.map(x=>[x,back.has(x)?3:0]));
-    for(const[a,b]of inter){score.set(a,score.get(a)+1);if(freshSet.has(b))score.set(b,score.get(b)+1);else score.set(a,score.get(a)+1)}
-    const picked=fresh.sort((a,b)=>score.get(b)-score.get(a)).slice(0,K);
+    await loadBodies(cands.concat(existing),`「${t}」の本文に出てくる記事を読み比べています`);
+    const links=new Map(cands.concat(existing).map(x=>[x,bodySet(x)]));
+    const back=new Set(cands.filter(x=>links.get(x).has(t)));
+    // 点数：互いに触れている・ほかの候補からも触れられている・冒頭に近い
+    const inN=new Map(fresh.map(x=>[x,0]));for(const c of cands)for(const x of links.get(c))if(x!==c&&inN.has(x))inN.set(x,inN.get(x)+1);
+    const score=new Map(fresh.map(x=>[x,(back.has(x)?2:0)+Math.min(2.5,Math.log2(1+inN.get(x)))+1.2*(1-pos.get(x)/out.length)]));
+    // 似た仲間ばかりにならないよう、選んだ記事とつながりすぎる候補は少し下げる
+    const picked=[],left=new Set(fresh);
+    while(picked.length<K&&left.size){let best=null,bs=-1e9;
+      for(const x of left){let c=0;for(const y of picked)if(links.get(x).has(y)||links.get(y).has(x))c++;const v=score.get(x)-.35*Math.max(0,c-1);if(v>bs){bs=v;best=x}}
+      picked.push(best);left.delete(best)}
     addNode(t).expanded=true;
     for(const c of picked)addNode(c,t);
-    for(const c of cands)if(S.nodes.has(c)){addLink(t,c);if(back.has(c))addLink(c,t)}
-    for(const[a,b]of inter)addLink(a,b);
-    const ex2=existing.filter(x=>x!==t);
-    const inb=await linksBetween(ex2,picked,'すでにある記事とのつながりを確かめています');
-    for(const[a,b]of inb)addLink(a,b);
+    links.set(t,new Set(out));
+    for(const a of S.nodes.keys())for(const b of links.get(a)||[])addLink(a,b);
     const big=S.nodes.size>150?` 網が${S.nodes.size}件になりました。大きくなると重く読みにくくなるので、不要な丸は「この丸を図から消す」か、「新しく始める」がおすすめです。`:'';
     track('expand_network',{article:t,wiki_lang:S.lang,added_count:picked.length,network_size:S.nodes.size});
-    status(`「${t}」から${picked.length}件を広げました（相互リンク${mutual.length}件・リンク先${out.length}件から選択）。ほかの丸を押すと、そこから広がります。${big}`);
+    status(`「${t}」から${picked.length}件を広げました（本文のリンク先${out.length}件から選択）。ほかの丸を押すと、そこから広がります。${big}`);
   }catch(e){status('読み込みに失敗しました：'+e.message+'。少し待ってもう一度試してください。',true)}
   finally{S.busy=false;setBusy(false);S.needFit=true;update();save()}
 }
@@ -452,12 +494,12 @@ function renderPanel(){
 function bindT(el){el.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>select(b.dataset.sel))}
 
 /* ---------- 保存（このブラウザの中だけ） ---------- */
-const KEY='wikipedia-net-v1';
+const KEY='wikipedia-net-v2';
 function save(){try{localStorage.setItem(KEY,JSON.stringify({lang:S.lang,nodes:[...S.nodes.values()].map(d=>({id:d.id,expanded:d.expanded,x:d.x,y:d.y})),edges:[...S.edges.values()]}))}catch(e){}}
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(!d)return;S.lang=d.lang||'ja';$('lang').value=S.lang;for(const n of d.nodes)S.nodes.set(n.id,{...n});for(const e of d.edges)S.edges.set(ekey(e.s,e.t),{...e})}catch(e){}}
 
 /* ---------- 入力 ---------- */
-const EX={ja:['神社','明治維新','複雑ネットワーク','家系図','江戸','宇宙'],en:['Shinto shrine','Network science','Genealogy','Meiji Restoration','Edo period','Universe']};
+const EX={ja:['ネットワーク理論','神社','明治維新','家系図','江戸','宇宙'],en:['Shinto shrine','Network science','Genealogy','Meiji Restoration','Edo period','Universe']};
 function renderExamples(){$('examples').innerHTML=EX[S.lang].map(t=>`<button type="button" data-ex="${esc(t)}">${esc(t)}</button>`).join('');$('examples').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('q').value=b.dataset.ex;start()})}
 async function start(){
   const q=$('q').value.trim();if(!q||S.busy)return;
