@@ -249,7 +249,7 @@ async function expand(t){
     const ex2=existing.filter(x=>x!==t);
     const inb=await linksBetween(ex2,picked,'すでにある記事とのつながりを確かめています');
     for(const[a,b]of inb)addLink(a,b);
-    const big=S.nodes.size>150?` 網が${S.nodes.size}件になりました。大きくなると重く読みにくくなるので、不要な丸は「網から外す」か、「新しく始める」がおすすめです。`:'';
+    const big=S.nodes.size>150?` 網が${S.nodes.size}件になりました。大きくなると重く読みにくくなるので、不要な丸は「この丸を図から消す」か、「新しく始める」がおすすめです。`:'';
     track('expand_network',{article:t,wiki_lang:S.lang,added_count:picked.length,network_size:S.nodes.size});
     status(`「${t}」から${picked.length}件を広げました（相互リンク${mutual.length}件・リンク先${out.length}件から選択）。ほかの丸を押すと、そこから広がります。${big}`);
   }catch(e){status('読み込みに失敗しました：'+e.message+'。少し待ってもう一度試してください。',true)}
@@ -408,7 +408,7 @@ async function renderArt(){
   box.innerHTML=`<div id="th"></div><h2>${esc(t)}</h2><p class="sum" id="sum">要約を読んでいます…</p><p class="src">出典：<a href="${url}" target="_blank" rel="noopener">Wikipedia「${esc(t)}」</a>（CC BY-SA 4.0）</p>
     <div class="facts"><div>中心性<b>${d.prRank}位</b><span style="color:var(--sub)">${n}件中・よく参照される度合い</span></div><div>橋渡し度<b>${d.bcRank}位</b><span style="color:var(--sub)">${n}件中・話題どうしをつなぐ度合い</span></div><div>つながり<b>${d.deg}件</b></div><div>まとまり<b><span class="dot" style="background:${color(d.com)}"></span>${esc(grpName)}</b></div></div>
     ${role?`<p class="sum"><b>${role}</b></p>`:''}
-    <div class="btns"><button class="main" data-act="exp">${d.expanded?'さらに広げる（別の記事を足す）':'この記事から広げる'}</button><a class="btnlink" href="${url}" target="_blank" rel="noopener">Wikipediaで読む</a><button data-act="rm">網から外す</button></div>`;
+    <div class="btns"><button class="main" data-act="exp">${d.expanded?'関連記事をもっと出す':'関連記事を出す'}</button><a class="btnlink" href="${url}" target="_blank" rel="noopener">Wikipediaで読む</a><button data-act="rm">この丸を図から消す</button></div><p class="src" style="margin-top:8px">「関連記事をもっと出す」は、まだ図にない関連記事を${+$('k').value}件ほど足します。「図から消す」はこの図の中だけの操作で、Wikipediaには影響しません。</p>`;
   box.querySelector('[data-act=exp]').onclick=()=>expand(t);
   box.querySelector('a.btnlink').addEventListener('click',()=>track('open_wikipedia',{article:t,wiki_lang:S.lang}));
   box.querySelector('[data-act=rm]').onclick=()=>{removeNode(t);update();save();renderArt()};
