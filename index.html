@@ -61,12 +61,20 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:calc(100vh - 
 #graph .node circle{stroke:var(--bg);stroke-width:1.5;cursor:pointer}
 #graph .node.expanded circle{stroke:var(--ink);stroke-width:2.2}
 #graph .node.sel circle{stroke:var(--acc);stroke-width:4}
-#graph .node.dim{opacity:.18}
+#graph .node.dim{opacity:.16}#graph .node.dim.key{opacity:.5}
 #graph .node text{font-size:13px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none;display:none}
 #graph .node.show text,#graph .node:hover text{display:block}
 #graph .node:hover{isolation:isolate}#graph .node:hover text{font-weight:700}
-#graph .node.big text{font-size:14px;font-weight:700}
-#legend{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--sub);background:color-mix(in srgb,var(--bg) 85%,transparent);padding:6px 10px;border-radius:8px;max-width:calc(100% - 24px)}
+#graph .node text{font-weight:400}#graph .node.key text,#graph .node.sel text{font-weight:800}
+#graph.m-surprise .link{stroke-opacity:.07}#graph.m-surprise .link.cross{stroke:var(--acc);stroke-opacity:.95;stroke-width:2.4}
+#graph.m-bridge .node.key circle{stroke:var(--ink);stroke-width:2.5;stroke-dasharray:3 2}
+#legend{margin:12px 18px 0;font-size:12.5px;line-height:1.45;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+#legend summary{cursor:pointer;font-weight:800;font-family:"Zen Kaku Gothic New",sans-serif;font-size:14px}
+#legend .row{display:grid;grid-template-columns:46px minmax(0,1fr);gap:8px;align-items:center;margin-top:7px}
+#legend .row svg{display:block}
+#legend .chips{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:4px}
+#legend .chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:2px 8px;min-height:28px;font-size:12px;font-weight:500}
+#legend .chip[aria-pressed=true]{border-color:var(--ink);font-weight:800}
 #empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--sub);padding:24px}
 #empty h2{font-size:34px;color:var(--ink);margin-bottom:10px}
 #empty .ex{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}
@@ -77,7 +85,6 @@ aside{overflow:auto;background:var(--panel)}
   <div id="graphWrap">
     <svg id="graph" aria-label="記事のネットワーク図"></svg>
     <div id="empty"><div><h2>記事をひとつ選んで、網を広げる</h2>リンクを返し合っている記事ほど強く結びつき、<br>よく参照される記事ほど大きく、同じ話題のまとまりは同じ色になります。<div class="ex" id="examples"></div></div></div>
-    <div id="legend" hidden>大きさ＝中心性（PageRank）／色＝話題のまとまり／太い線＝相互リンク／黒い縁＝広げた記事</div>
   </div>
 
 <style>
@@ -110,6 +117,7 @@ aside section{padding:16px 18px;border-bottom:1px solid var(--line)}
   <aside>
     <section id="art"><p style="color:var(--sub);margin:0">ノードをクリックすると、その記事の要約と、網の中での位置づけがここに出ます。</p></section>
     <div class="tabs" role="tablist" id="tabs"></div>
+    <details id="legend" hidden></details>
     <div id="panel"></div>
   </aside>
 </main>
@@ -206,7 +214,7 @@ async function expand(t){
     for(const[a,b]of inb)addLink(a,b);
     status(`「${t}」から${picked.length}件を広げました（相互リンク${mutual.length}件・リンク先${out.length}件から選択）。ほかのノードをクリックすると、そこから広がります。`);
   }catch(e){status('読み込みに失敗しました：'+e.message+'。少し待ってもう一度試してください。',true)}
-  finally{S.busy=false;setBusy(false);update();save()}
+  finally{S.busy=false;setBusy(false);S.needFit=true;update();save()}
 }
 function setBusy(b){for(const id of['startBtn','resetBtn'])$(id).disabled=b;document.querySelectorAll('[data-act]').forEach(x=>x.disabled=b)}
 
@@ -235,8 +243,8 @@ function analyze(){
   const sizes=new Map();com.forEach(c=>sizes.set(c,(sizes.get(c)||0)+1));
   const order=[...sizes.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0]),cid=new Map(order.map((c,i)=>[c,i]));
   const rank=arr=>{const o=ids.map((_,i)=>i).sort((a,b)=>arr[b]-arr[a]);const r=new Int32Array(n);o.forEach((i,p)=>r[i]=p+1);return r};
-  const prR=rank(pr),bcR=rank(bc);
-  ids.forEach((t,i)=>Object.assign(S.nodes.get(t),{pr:pr[i],bc:bc[i],deg:adj[i].size,com:cid.get(com[i]),prRank:prR[i],bcRank:bcR[i]}));
+  const prR=rank(pr),bcR=rank(bc),bcS=bc.reduce((a,b)=>a+b,0)||1;
+  ids.forEach((t,i)=>Object.assign(S.nodes.get(t),{pr:pr[i],bc:bc[i],bcN:bc[i]/bcS,deg:adj[i].size,com:cid.get(com[i]),prRank:prR[i],bcRank:bcR[i]}));
   S.adj=new Map(ids.map((t,i)=>[t,[...adj[i].keys()].map(j=>ids[j])]));
   S.ncom=order.length;
 }
@@ -250,13 +258,48 @@ function shortest(a,b){
 /* ---------- 描画 ---------- */
 const svg=d3.select('#graph'),root=svg.append('g'),gL=root.append('g'),gN=root.append('g');
 const zoom=d3.zoom().scaleExtent([.15,5]).on('zoom',e=>{root.attr('transform',e.transform);queueLabels()});svg.call(zoom).on('dblclick.zoom',null);
-const sim=d3.forceSimulation().force('link',d3.forceLink().id(d=>d.id).distance(l=>l.mutual?55:85).strength(l=>l.mutual?.5:.2))
+const sim=d3.forceSimulation().alphaDecay(.04).force('link',d3.forceLink().id(d=>d.id).distance(l=>l.mutual?55:85).strength(l=>l.mutual?.5:.2))
   .force('charge',d3.forceManyBody().strength(-220)).force('collide',d3.forceCollide(d=>rad(d)+3)).force('x',d3.forceX().strength(.04)).force('y',d3.forceY().strength(.04));
-const rad=d=>5+Math.sqrt((d.pr||0)*S.nodes.size)*6;
+const mode=()=>({bridge:'bridge',groups:'groups',surprise:'surprise'})[S.tab]||'center';
+const rad=d=>4+Math.sqrt((mode()==='bridge'?(d.bcN||0):(d.pr||0))*S.nodes.size)*6.5;
+function crossEdges(){return[...S.edges.values()].map(e=>[S.nodes.get(e.s),S.nodes.get(e.t),e]).filter(([a,b])=>a&&b&&a.com!==b.com).sort((x,y)=>(y[0].bc+y[1].bc)-(x[0].bc+x[1].bc))}
+function keyList(){
+  const N=[...S.nodes.values()],kc=Math.max(3,Math.min(10,Math.round(N.length*.12))),m=mode();
+  if(m==='groups'){const best=new Map();for(const d of N){const b=best.get(d.com);if(!b||d.pr>b.pr)best.set(d.com,d)}return[...best.values()].sort((a,b)=>a.com-b.com).slice(0,12).map(d=>d.id)}
+  if(m==='surprise'){const ids=[];for(const[a,b]of crossEdges().slice(0,5))for(const x of[a.id,b.id])if(!ids.includes(x))ids.push(x);return ids}
+  if(m==='bridge')return N.filter(d=>d.bc>0).sort((a,b)=>b.bc-a.bc).slice(0,kc).map(d=>d.id);
+  return N.sort((a,b)=>b.pr-a.pr).slice(0,kc).map(d=>d.id);
+}
+const KEYTXT={center:n=>`中心性の上位${n}件`,bridge:n=>`橋渡し役の上位${n}件（点線の縁）`,groups:()=>'各まとまりの代表（いちばん中心的な記事）',surprise:()=>'島をまたぐリンクの両端'};
+function applyMode(){
+  const m=mode();S.keys=keyList();const ks=new Set(S.keys);
+  svg.attr('class','m-'+m);
+  nodeSel.classed('key',d=>ks.has(d.id)).classed('expanded',d=>d.expanded);
+  nodeSel.select('circle').attr('fill',d=>color(d.com)).transition().duration(350).attr('r',rad);
+  const cx=new Set(crossEdges().slice(0,12).map(([a,b])=>ekey(a.id,b.id)));linkSel.classed('cross',d=>cx.has(d.key));
+  sim.force('collide').radius(d=>rad(d)+3);
+  renderLegend();highlight();
+}
+function renderLegend(){
+  const L=$('legend'),m=mode(),n=S.keys.length;if(!S.nodes.size){L.hidden=true;return}
+  const wasOpen=L.dataset.init?L.open:innerWidth>700;L.dataset.init=1;
+  const groups=[];for(let c=0;c<Math.min(S.ncom,8);c++)groups.push([c,groupName(c).replace(/のまわり$/,'')]);
+  const sizeTxt=m==='bridge'?'丸が大きいほど<b>橋渡し度</b>が高い（別の話題どうしを結ぶ道筋に多く登場する）':'丸が大きいほど<b>中心性</b>が高い（重要な記事から多く参照される）';
+  L.innerHTML=`<summary>図の読み方：${{center:'中心',bridge:'橋渡し役',groups:'まとまり',surprise:'意外なつながり'}[m]}</summary>
+  <div class="row"><svg width="46" height="26"><circle cx="8" cy="15" r="4" fill="var(--sub)"/><circle cx="30" cy="13" r="11" fill="var(--sub)"/></svg><div>${sizeTxt}</div></div>
+  <div class="row"><b style="font-size:15px;text-align:center">太字</b><div>${KEYTXT[m](n)}。いつも名前を出します</div></div>
+  <div class="row"><svg width="46" height="14">${[0,1,2,3].map(i=>`<circle cx="${7+i*11}" cy="7" r="5" fill="${color(i)}"/>`).join('')}</svg><div>色は<b>話題のまとまり</b>。押すとその島だけを浮かび上がらせます
+    <div class="chips">${groups.map(([c,nm])=>`<button type="button" class="chip" data-com="${c}" aria-pressed="${S.focusCom===c}"><span class="dot" style="background:${color(c)}"></span>${esc(short(nm))}</button>`).join('')}</div></div></div>
+  ${m==='surprise'?`<div class="row"><svg width="46" height="10"><line x1="2" y1="5" x2="44" y2="5" stroke="var(--acc)" stroke-width="3"/></svg><div>青い線は<b>別の島をまたぐリンク</b>（目立つ上位12本）</div></div>`:
+  `<div class="row"><svg width="46" height="14"><line x1="2" y1="4" x2="44" y2="4" stroke="var(--edge)" stroke-width="2"/><line x1="2" y1="11" x2="44" y2="11" stroke="var(--edge)" stroke-width="1" stroke-opacity=".6"/></svg><div>太い線は<b>相互リンク</b>、細い線は片方向のリンク</div></div>`}
+  <div class="row"><svg width="46" height="20"><circle cx="23" cy="10" r="7" fill="var(--sub)" stroke="var(--ink)" stroke-width="2.2"/></svg><div>濃い縁は<b>広げた記事</b>（まだの記事は押すと広がる）</div></div>`;
+  L.open=wasOpen;L.hidden=false;
+  L.querySelectorAll('[data-com]').forEach(b=>b.onclick=()=>{const c=+b.dataset.com;S.focusCom=S.focusCom===c?null:c;S.sel=null;S.path=null;renderLegend();highlight();renderArt()});
+}
 let linkSel=gL.selectAll('line'),nodeSel=gN.selectAll('g');
 function update(){
   analyze();
-  const has=S.nodes.size>0;$('empty').hidden=has;$('legend').hidden=!has;
+  const has=S.nodes.size>0;$('empty').hidden=has;
   const nodes=[...S.nodes.values()],links=[...S.edges.values()].map(e=>({source:e.s,target:e.t,mutual:e.f&&e.r,key:ekey(e.s,e.t)}));
   const lblCut=Math.min(16,Math.ceil(nodes.length*.25));
   linkSel=gL.selectAll('line').data(links,d=>d.key).join('line').attr('class',d=>'link'+(d.mutual?' mutual':''));
@@ -264,19 +307,20 @@ function update(){
       g.on('click',(e,d)=>{e.stopPropagation();select(d.id);if(!d.expanded&&!S.busy)expand(d.id)})
        .call(d3.drag().on('start',(e,d)=>{if(!e.active)sim.alphaTarget(.2).restart();d.fx=d.x;d.fy=d.y}).on('drag',(e,d)=>{d.fx=e.x;d.fy=e.y}).on('end',(e,d)=>{if(!e.active)sim.alphaTarget(0);d.fx=null;d.fy=null}));return g});
   nodeSel.select('circle').attr('r',rad).attr('fill',d=>color(d.com));
+  linkSel.classed('cross',d=>false);
   nodeSel.select('title').text(d=>d.id);
-  nodeSel.classed('expanded',d=>d.expanded).classed('big',d=>d.prRank<=3);
-  sim.nodes(nodes).on('tick',()=>{linkSel.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);nodeSel.attr('transform',d=>`translate(${d.x},${d.y})`);if(++tickN%6===0)queueLabels()}).on('end',queueLabels);
+  sim.nodes(nodes).on('tick',()=>{linkSel.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);nodeSel.attr('transform',d=>`translate(${d.x},${d.y})`);if(++tickN%6===0)queueLabels()}).on('end',()=>{queueLabels();if(S.needFit){S.needFit=false;fit()}});
   sim.force('link').links(links);sim.alpha(.6).restart();
-  highlight();renderTabs();renderPanel();if(S.sel)renderArt();
+  if(S.focusCom!=null&&S.focusCom>=S.ncom)S.focusCom=null;
+  applyMode();renderTabs();renderPanel();if(S.sel)renderArt();
 }
-svg.on('click',()=>{S.sel=null;S.path=null;highlight();renderArt()});
+svg.on('click',()=>{S.sel=null;S.path=null;S.focusCom=null;renderLegend();highlight();renderArt()});
 function highlight(){
   const pathSet=S.path?new Set(S.path):null,pathEdges=S.path?new Set(S.path.slice(1).map((t,i)=>ekey(S.path[i],t))):null;
-  const nb=S.sel?new Set([S.sel,...(S.adj?.get(S.sel)||[])]):null;
-  nodeSel.classed('sel',d=>d.id===S.sel).classed('dim',d=>pathSet?!pathSet.has(d.id):nb?!nb.has(d.id):false);
+  const nb=S.sel?new Set([S.sel,...(S.adj?.get(S.sel)||[])]):null,fc=!pathSet&&!nb?S.focusCom:null;
+  nodeSel.classed('sel',d=>d.id===S.sel).classed('dim',d=>pathSet?!pathSet.has(d.id):nb?!nb.has(d.id):fc!=null?d.com!==fc:false);
   linkSel.classed('hl',d=>pathEdges?pathEdges.has(d.key):S.sel?(d.source.id===S.sel||d.target.id===S.sel):false)
-    .classed('dim',d=>pathEdges?!pathEdges.has(d.key):S.sel?!(d.source.id===S.sel||d.target.id===S.sel):false);
+    .classed('dim',d=>pathEdges?!pathEdges.has(d.key):S.sel?!(d.source.id===S.sel||d.target.id===S.sel):fc!=null?!(d.source.com===fc&&d.target.com===fc):false);
   queueLabels();
 }
 /* 文字の重なりを避けて、優先度の高い順にラベルを置く */
@@ -287,29 +331,38 @@ const short=t=>{let w=0,o='';for(const ch of t){w+=ch.charCodeAt(0)<256?.58:1;if
 function placeLabels(){
   if(!nodeSel.size())return;
   const k=d3.zoomTransform(svg.node()).k,pathSet=S.path?new Set(S.path):null,nb=S.sel?new Set(S.adj?.get(S.sel)||[]):null;
-  const pri=d=>d.id===S.sel?0:pathSet?.has(d.id)?1:nb?.has(d.id)?2+d.prRank/1e4:3+d.prRank;
-  const ns=nodeSel.data().filter(d=>d.x!=null&&(!pathSet||pathSet.has(d.id))&&(!nb||nb.has(d.id)||d.id===S.sel)).sort((a,b)=>pri(a)-pri(b)).slice(0,60);
+  const ko=new Map((S.keys||[]).map((t,i)=>[t,i])),fc=!pathSet&&!nb?S.focusCom:null;
+  const pri=d=>d.id===S.sel?0:pathSet?.has(d.id)?1:ko.has(d.id)?1.5+ko.get(d.id)/100:nb?.has(d.id)?2+d.prRank/1e4:fc!=null&&d.com===fc?2.5+d.prRank/1e4:3+d.prRank;
+  const ns=nodeSel.data().filter(d=>d.x!=null&&((ko.has(d.id)&&(fc==null||d.com===fc))||((!pathSet||pathSet.has(d.id))&&(!nb||nb.has(d.id)||d.id===S.sel)&&(fc==null||d.com===fc)))).sort((a,b)=>pri(a)-pri(b)).slice(0,60);
   const boxes=[],show=new Set(),pos=new Map();
   // ノードの円も「障害物」として扱う
   for(const d of nodeSel.data())if(d.x!=null){const r=rad(d)*k;boxes.push([d.x*k-r,d.y*k-r,d.x*k+r,d.y*k+r])}
   const hit=b=>boxes.some(o=>b[0]<o[2]&&b[2]>o[0]&&b[1]<o[3]&&b[3]>o[1]);
   for(const d of ns){
-    const fs=d.id===S.sel||d.prRank<=3?15:13,w=textW(d.id,fs),h=fs*1.15,cx=d.x*k,cy=d.y*k,r=rad(d)*k+2;
+    const isKey=ko.has(d.id)||d.id===S.sel,fs=isKey?14.5:12.5,w=textW(d.id,fs),h=fs*1.15,cx=d.x*k,cy=d.y*k,r=rad(d)*k+2;
     const tries=[[cx-w/2,cy-r-h,'up'],[cx-w/2,cy+r,'down'],[cx+r,cy-h/2,'right'],[cx-r-w,cy-h/2,'left']];
-    for(const[x,y,where]of tries){const b=[x,y,x+w,y+h];if(!hit(b)){boxes.push(b);show.add(d.id);pos.set(d.id,[where,fs]);break}}
+    let ok=false;for(const[x,y,where]of tries){const b=[x,y,x+w,y+h];if(!hit(b)){boxes.push(b);show.add(d.id);pos.set(d.id,[where,fs]);ok=true;break}}
+    if(!ok&&isKey){boxes.push([tries[0][0],tries[0][1],tries[0][0]+w,tries[0][1]+h]);show.add(d.id);pos.set(d.id,['up',fs])}
   }
   nodeSel.classed('show',d=>show.has(d.id)).each(function(d){
-    const t=this.lastChild,[where,fs]=pos.get(d.id)||['up',13],r=rad(d)+2/k;
+    const t=this.lastChild,[where,fs]=pos.get(d.id)||['up',12.5],r=rad(d)+2/k;
     t.textContent=d.id===S.sel?d.id:short(d.id);
     t.setAttribute('font-size',fs/k);t.style.fontSize=(fs/k)+'px';t.style.strokeWidth=(3.5/k)+'px';
     const a={up:['middle',0,-r-fs*.3/k],down:['middle',0,r+fs*.95/k],right:['start',r,fs*.35/k],left:['end',-r,fs*.35/k]}[where];
     t.setAttribute('text-anchor',a[0]);t.setAttribute('x',a[1]);t.setAttribute('y',a[2]);t.removeAttribute('dy');
   });
 }
+function fit(){
+  const N=nodeSel.data().filter(d=>d.x!=null);if(!N.length)return;
+  const r=svg.node().getBoundingClientRect(),xs=N.map(d=>d.x),ys=N.map(d=>d.y),pad=60;
+  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  const k=Math.max(.2,Math.min(1.6,(r.width-pad*2)/Math.max(1,x1-x0),(r.height-pad*2)/Math.max(1,y1-y0)));
+  svg.transition().duration(600).call(zoom.transform,d3.zoomIdentity.translate(r.width/2-k*(x0+x1)/2,r.height/2-k*(y0+y1)/2).scale(k));
+}
 function centerOn(t){const d=S.nodes.get(t);if(!d||d.x==null)return;const r=svg.node().getBoundingClientRect();svg.transition().duration(500).call(zoom.translateTo,d.x,d.y,[r.width/2,r.height/2])}
 
 /* ---------- 記事の欄 ---------- */
-function select(t){S.sel=t;S.path=null;highlight();renderArt();centerOn(t)}
+function select(t){S.sel=t;S.path=null;S.focusCom=null;renderLegend();highlight();renderArt();if(S.nodes.get(t)?.expanded)centerOn(t)}
 async function renderArt(){
   const box=$('art'),t=S.sel;
   if(!t||!S.nodes.has(t)){box.innerHTML='<p style="color:var(--sub);margin:0">ノードをクリックすると、その記事の要約と、網の中での位置づけがここに出ます。</p>';return}
@@ -331,19 +384,19 @@ function groupName(c){let best=null;for(const d of S.nodes.values())if(d.com===c
 
 /* ---------- 読み解きのタブ ---------- */
 const TABS=[['center','中心'],['bridge','橋渡し役'],['groups','まとまり'],['surprise','意外なつながり'],['path','道をさがす']];
-function renderTabs(){$('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" aria-selected="${S.tab===k}" data-tab="${k}">${l}</button>`).join('');$('tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;renderTabs();renderPanel()})}
+function renderTabs(){$('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" aria-selected="${S.tab===k}" data-tab="${k}">${l}</button>`).join('');$('tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;renderTabs();renderPanel();applyMode();sim.alpha(.25).restart()})}
 const tbtn=t=>`<button class="t" data-sel="${esc(t)}">${esc(t)}</button>`;
 function renderPanel(){
   const p=$('panel'),N=[...S.nodes.values()];
   if(!N.length){p.innerHTML='<p class="lead">網を広げると、ここに読み解きが出ます。</p>';return}
   if(S.tab==='center'){const top=N.sort((a,b)=>b.pr-a.pr).slice(0,12),mx=top[0].pr;
-    p.innerHTML=`<p class="lead">多くの記事から、しかも重要な記事から参照されている順（PageRank）。この網の「重心」です。</p><ol class="rank">${top.map((d,i)=>`<li><span class="n">${i+1}</span><div>${tbtn(d.id)}<div class="bar" style="width:${(d.pr/mx*100).toFixed(0)}%;background:${color(d.com)}"></div></div><span class="n">${d.deg}本</span></li>`).join('')}</ol>`}
+    p.innerHTML=`<p class="lead">多くの記事から、しかも重要な記事から参照されている順（PageRank）。この網の「重心」です。図では<b>丸の大きさ</b>で表し、上位を<b>太字</b>にしています。</p><ol class="rank">${top.map((d,i)=>`<li><span class="n">${i+1}</span><div>${tbtn(d.id)}<div class="bar" style="width:${(d.pr/mx*100).toFixed(0)}%;background:${color(d.com)}"></div></div><span class="n">${d.deg}本</span></li>`).join('')}</ol>`}
   if(S.tab==='bridge'){const top=N.filter(d=>d.bc>0).sort((a,b)=>b.bc-a.bc).slice(0,12),mx=top[0]?.bc||1;
-    p.innerHTML=`<p class="lead">記事と記事を結ぶ最短の道筋に、よく出てくる順（媒介中心性）。別々の話題をつなぐ「意外な要」が上がってきます。</p>${top.length?`<ol class="rank">${top.map((d,i)=>`<li><span class="n">${i+1}</span><div>${tbtn(d.id)}<div class="bar" style="width:${(d.bc/mx*100).toFixed(0)}%;background:${color(d.com)}"></div></div><span class="n">中心${d.prRank}位</span></li>`).join('')}</ol>`:'<p>まだ橋渡し役はいません。2つ以上の記事から広げてみてください。</p>'}`}
+    p.innerHTML=`<p class="lead">記事と記事を結ぶ最短の道筋に、よく出てくる順（媒介中心性）。別々の話題をつなぐ「意外な要」が上がってきます。このタブの間、図の<b>丸の大きさ</b>は橋渡し度になり、上位は<b>太字と点線の縁</b>で示します。</p>${top.length?`<ol class="rank">${top.map((d,i)=>`<li><span class="n">${i+1}</span><div>${tbtn(d.id)}<div class="bar" style="width:${(d.bc/mx*100).toFixed(0)}%;background:${color(d.com)}"></div></div><span class="n">中心${d.prRank}位</span></li>`).join('')}</ol>`:'<p>まだ橋渡し役はいません。2つ以上の記事から広げてみてください。</p>'}`}
   if(S.tab==='groups'){const g=new Map();for(const d of N){if(!g.has(d.com))g.set(d.com,[]);g.get(d.com).push(d)}
-    p.innerHTML=`<p class="lead">内側で密にリンクし合う記事のまとまり（モジュラリティ最大化）。話題の「島」です。</p>${[...g.entries()].sort((a,b)=>a[0]-b[0]).map(([c,ms])=>{ms.sort((a,b)=>b.pr-a.pr);return`<div class="grp"><h3><span class="dot" style="background:${color(c)}"></span>${esc(ms[0].id)}のまわり <small style="color:var(--sub);font-weight:500">${ms.length}件</small></h3><div class="mem">${ms.slice(0,8).map(d=>tbtn(d.id)).join('、')}${ms.length>8?' ほか':''}</div></div>`}).join('')}`}
-  if(S.tab==='surprise'){const cross=[...S.edges.values()].map(e=>[S.nodes.get(e.s),S.nodes.get(e.t),e]).filter(([a,b])=>a&&b&&a.com!==b.com).sort((x,y)=>(y[0].bc+y[1].bc)-(x[0].bc+x[1].bc)).slice(0,12);
-    p.innerHTML=`<p class="lead">ふだんは別の島にいる記事どうしの直接リンク。読み物としての「寄り道」の入口です。</p>${cross.length?`<ul class="rank">${cross.map(([a,b,e])=>`<li><span class="n"><span class="dot" style="background:${color(a.com)}"></span></span><div>${tbtn(a.id)} ${e.f&&e.r?'⇄':e.f?'→':'←'} ${tbtn(b.id)}</div><span class="n"><span class="dot" style="background:${color(b.com)}"></span></span></li>`).join('')}</ul>`:'<p>まだ島が1つだけです。別の方向に広げると現れます。</p>'}`}
+    p.innerHTML=`<p class="lead">内側で密にリンクし合う記事のまとまり（モジュラリティ最大化）。話題の「島」です。図では<b>色</b>で表し、各島の代表を<b>太字</b>にしています。図の凡例の色を押すと、その島だけが浮かび上がります。</p>${[...g.entries()].sort((a,b)=>a[0]-b[0]).map(([c,ms])=>{ms.sort((a,b)=>b.pr-a.pr);return`<div class="grp"><h3><span class="dot" style="background:${color(c)}"></span>${esc(ms[0].id)}のまわり <small style="color:var(--sub);font-weight:500">${ms.length}件</small></h3><div class="mem">${ms.slice(0,8).map(d=>tbtn(d.id)).join('、')}${ms.length>8?' ほか':''}</div></div>`}).join('')}`}
+  if(S.tab==='surprise'){const cross=crossEdges().slice(0,12);
+    p.innerHTML=`<p class="lead">ふだんは別の島にいる記事どうしの直接リンク。読み物としての「寄り道」の入口です。図では<b>青い線</b>で示します。</p>${cross.length?`<ul class="rank">${cross.map(([a,b,e])=>`<li><span class="n"><span class="dot" style="background:${color(a.com)}"></span></span><div>${tbtn(a.id)} ${e.f&&e.r?'⇄':e.f?'→':'←'} ${tbtn(b.id)}</div><span class="n"><span class="dot" style="background:${color(b.com)}"></span></span></li>`).join('')}</ul>`:'<p>まだ島が1つだけです。別の方向に広げると現れます。</p>'}`}
   if(S.tab==='path'){const opts=N.map(d=>`<option value="${esc(d.id)}">`).join('');
     p.innerHTML=`<p class="lead">網の中で、2つの記事が何歩でつながるかをさがします（最短経路）。</p><datalist id="nodelist">${opts}</datalist>
       <form class="path" id="pathForm"><input type="text" id="pa" list="nodelist" placeholder="出発の記事" value="${esc(S.pa||'')}"><input type="text" id="pb" list="nodelist" placeholder="到着の記事" value="${esc(S.pb||'')}"><div class="btns"><button class="main">道をさがす</button><button type="button" id="pclr">表示を消す</button></div></form><div id="pres"></div>`;
