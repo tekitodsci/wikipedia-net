@@ -88,8 +88,8 @@ body.busy #graph .node{cursor:progress}
 #toArt{position:absolute;right:10px;bottom:10px;max-width:calc(100% - 140px);background:var(--acc);color:light-dark(#fff,#0f1115);border:0;border-radius:999px;font-weight:700;font-size:13px;padding:6px 14px;box-shadow:0 2px 8px rgb(0 0 0/.18);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(min-width:901px){#toArt{display:none}}
 #graph .node text{font-size:13px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none;display:none}
-#graph .node.show text,#graph .node:hover text{display:block}
-#graph .node:hover{isolation:isolate}#graph .node:hover text{font-weight:700}
+#graph .node.show text{display:block}
+@media (hover:hover){#graph .node:hover text{display:block}#graph .node:hover{isolation:isolate}#graph .node:hover text{font-weight:700}}
 #graph .node text{font-weight:400}#graph .node.key text,#graph .node.sel text{font-weight:800}
 #graph.m-surprise .link{stroke-opacity:.07}#graph.m-surprise .link.cross{stroke:var(--acc);stroke-opacity:.95;stroke-width:2.4}
 #graph.m-bridge .node.key circle{stroke:var(--ink);stroke-width:2.5;stroke-dasharray:3 2}
@@ -425,12 +425,14 @@ function placeLabels(){
   const boxes=[],show=new Set(),pos=new Map();
   // ノードの円も「障害物」として扱う
   for(const d of nodeSel.data())if(d.x!=null){const r=rad(d)*k;boxes.push([d.x*k-r,d.y*k-r,d.x*k+r,d.y*k+r])}
-  const hit=b=>boxes.some(o=>b[0]<o[2]&&b[2]>o[0]&&b[1]<o[3]&&b[3]>o[1]);
+  const T=d3.zoomTransform(svg.node()),vw=svg.node().clientWidth||svg.node().getBoundingClientRect().width,vh=svg.node().clientHeight||svg.node().getBoundingClientRect().height;
+  const out=b=>b[0]+T.x<4||b[2]+T.x>vw-4||b[1]+T.y<4||b[3]+T.y>vh-4;
+  const hit=b=>out(b)||boxes.some(o=>b[0]<o[2]&&b[2]>o[0]&&b[1]<o[3]&&b[3]>o[1]);
   for(const d of ns){
-    const isKey=ko.has(d.id)||d.id===S.sel,fs=isKey?14.5:12.5,w=textW(d.id,fs),h=fs*1.15,cx=d.x*k,cy=d.y*k,r=rad(d)*k+2;
+    const isKey=ko.has(d.id)||d.id===S.sel,fs=isKey?14.5:12.5,w=d.id===S.sel?textW(d.id,fs)*Math.max(1,[...d.id].length/16):textW(d.id,fs),h=fs*1.15,cx=d.x*k,cy=d.y*k,r=rad(d)*k+2;
     const tries=[[cx-w/2,cy-r-h,'up'],[cx-w/2,cy+r,'down'],[cx+r,cy-h/2,'right'],[cx-r-w,cy-h/2,'left'],[cx+r*.7,cy-r*.7-h,'ur'],[cx-r*.7-w,cy-r*.7-h,'ul'],[cx+r*.7,cy+r*.7,'dr'],[cx-r*.7-w,cy+r*.7,'dl'],[cx-w/2,cy-r-h*2.1,'up2'],[cx-w/2,cy+r+h*1.1,'down2']];
     let ok=false;for(const[x,y,where]of tries){const b=[x,y,x+w,y+h];if(!hit(b)){boxes.push(b);show.add(d.id);pos.set(d.id,[where,fs]);ok=true;break}}
-    if(!ok&&isKey){boxes.push([tries[0][0],tries[0][1],tries[0][0]+w,tries[0][1]+h]);show.add(d.id);pos.set(d.id,['up',fs])}
+    if(!ok&&d.id===S.sel){boxes.push([tries[0][0],tries[0][1],tries[0][0]+w,tries[0][1]+h]);show.add(d.id);pos.set(d.id,['up',fs])}
   }
   nodeSel.classed('show',d=>show.has(d.id)).each(function(d){
     const t=this.lastChild,[where,fs]=pos.get(d.id)||['up',12.5],r=rad(d)+2/k;
@@ -512,14 +514,16 @@ async function start(){
   status('記事を探しています');
   try{const t=await resolve(q);if(!t){status(`「${q}」という記事は見つかりませんでした。候補から選んでみてください。`,true);return}
     track('start_network',{article:t,wiki_lang:S.lang});
-    if(!S.nodes.has(t)){addNode(t)}update();select(t);await expand(t);select(t)}
+    if(S.nodes.size&&!S.nodes.has(t)){clearNet();status(`前の網を消して、「${t}」から始めます`)}
+    if(!S.nodes.has(t)){addNode(t)}update();select(t);S.needFit=true;await expand(t);select(t)}
   catch(e){status('Wikipediaに接続できませんでした：'+e.message,true)}
 }
 $('startForm').onsubmit=e=>{e.preventDefault();start()};
 let st;$('q').addEventListener('input',()=>{clearTimeout(st);const v=$('q').value.trim();if(!v)return;st=setTimeout(async()=>{try{const d=await api({action:'opensearch',search:v,limit:8,namespace:0});$('sugg').innerHTML=(d[1]||[]).map(t=>`<option value="${esc(t)}">`).join('')}catch(e){}},250)});
 $('k').oninput=()=>$('kv').textContent=$('k').value;
 $('lang').onchange=()=>{if(S.nodes.size&&S.lang!==$('lang').value){if(!confirm('言語を切り替えると、いまの網は消えます。切り替えますか？')){$('lang').value=S.lang;return}status('言語を切り替えました。はじめの記事を入れてください。');S.nodes.clear();S.edges.clear();S.sel=null;S.path=null}S.lang=$('lang').value;renderExamples();update();renderArt();save()};
-$('resetBtn').onclick=()=>{if(S.nodes.size&&!confirm('いまの網を消して、新しく始めますか？'))return;S.nodes.clear();S.edges.clear();S.sel=null;S.path=null;update();renderArt();save();status('新しく始めます。はじめの記事を入れてください。')};
+function clearNet(){S.nodes.clear();S.edges.clear();S.sel=null;S.path=null;S.focusCom=null;S.keys=[];S.adj=new Map();sim.nodes([]);sim.force('link').links([]);const r=svg.node().getBoundingClientRect();svg.call(zoom.transform,d3.zoomIdentity.translate(r.width/2,r.height/2))}
+$('resetBtn').onclick=()=>{if(S.nodes.size&&!confirm('いまの網を消して、新しく始めますか？'))return;clearNet();update();renderArt();save();status('新しく始めます。はじめの記事を入れてください。')};
 
 {const r=svg.node().getBoundingClientRect();svg.call(zoom.transform,d3.zoomIdentity.translate(r.width/2,r.height/2))}
 {const L=$('legend'),btn=$('lgBtn');let open=false;try{open=localStorage.getItem('wn-legend')==='1'}catch(e){}
